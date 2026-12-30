@@ -131,8 +131,8 @@ def authorization_metadata():
 
 
 def _metadata_reply(kind):
-    if not cfg.enabled():
-        return error("temporarily_unavailable", 503)
+    # Public capability discovery must work before activation or OAuth login.
+    # Authorization, registration and MCP access retain their own activation gates.
     try:
         return response(protected_metadata() if kind == "resource" else authorization_metadata())
     except cfg.Refused:
@@ -158,10 +158,34 @@ def status():
         return error("temporarily_unavailable", 503)
 
 def _status_response(active):
+    settings = cfg.settings()
+    checks = []
+    def check(name, ok, message):
+        checks.append({"name": name, "ok": ok, "message": message})
+    check("enabled", settings.get("enabled") is True, "Aktifkan Enable Tekma MCP.")
+    check("privacy_verified", settings.get("privacy_verified") is True,
+          "Verifikasi privasi lalu simpan Settings.")
+    callbacks = settings.get("allowed_redirect_uris", [])
+    check("callbacks", bool(callbacks) and all(cfg.valid_callback(u) for u in callbacks),
+          "Daftarkan callback HTTPS persis yang ditampilkan client, termasuk path lengkap.")
+    metadata = authorization_metadata()
+    dcr = "registration_endpoint" in metadata
+    cimd_supported = metadata["client_id_metadata_document_supported"]
+    check("client_registration", dcr or cimd_supported or bool(cfg.mapping("clients")),
+          "Aktifkan DCR, setujui URL CIMD, atau daftarkan static client.")
     return response({"enabled": active, "resource": cfg.resource(),
         "issuer": cfg.issuer(), "scope": cfg.SCOPE,
-        "registration_endpoint": authorization_metadata().get("registration_endpoint") if active else None,
-        "cimd": active and authorization_metadata()["client_id_metadata_document_supported"],
+        "registration_endpoint": metadata.get("registration_endpoint"),
+        "dcr": {"advertised": dcr, "available": active and dcr},
+        "cimd": cimd_supported,
+        "cimd_reason": "approved_metadata_urls" if cimd_supported else "no_approved_metadata_urls",
+        "discovery": {"authorization_metadata": cfg.base_url() + cfg.AUTH_METADATA,
+                      "protected_resource": cfg.base_url() + cfg.RESOURCE_METADATA,
+                      "authorization_fallback": cfg.base_url() + cfg.OAUTH_PREFIX + "authorization_server",
+                      "resource_fallback": cfg.base_url() + cfg.OAUTH_PREFIX + "protected_resource",
+                      "root_aliases": settings.get("root_discovery") is True,
+                      "external_reachability": "not_checked"},
+        "checks": checks, "ready": active and all(c["ok"] for c in checks),
         "read_only": True})
 
 
@@ -178,8 +202,8 @@ def discovery():
         raise _Discovery(_metadata_reply("resource" if path == cfg.RESOURCE_METADATA else "authorization"))
     aliases = {"/.well-known/oauth-protected-resource": cfg.RESOURCE_METADATA,
                "/.well-known/oauth-authorization-server": cfg.AUTH_METADATA}
-    if path in aliases and cfg.settings().get("root_discovery") is True and cfg.enabled():
-        raise _Discovery(_redirect(cfg.base_url() + aliases[path]))
+    if path in aliases and cfg.settings().get("root_discovery") is True:
+        raise _Discovery(_metadata_reply("resource" if aliases[path] == cfg.RESOURCE_METADATA else "authorization"))
 
 def after_request(response, request):
     if response is not None and request is not None and request.path == cfg.MCP_PATH:

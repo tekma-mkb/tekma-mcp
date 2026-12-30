@@ -153,6 +153,18 @@ Untuk shortcut native, isi `filters` sesuai report ERPNext, misalnya company dan
 
 Scope tekma:read. Authorization Code + PKCE S256. Token akses berlaku satu jam dan refresh token berotasi dengan masa berlaku 30 hari per penerbitan. Registrasi dinamis berlaku 90 hari. Redis menyimpan status OAuth dan penghitung rate limit. Hapus callback untuk memblokir pemakaian dan refresh token terkait selama callback dihapus. Revoke mencabut token yang diberikan saja. Mencabut refresh token tidak otomatis mencabut access token lain. Perubahan role dan status akun diperiksa ulang pada request. Pengaturan ulang akses dapat membuat token lama yang belum kedaluwarsa berlaku lagi.
 
+## Diagnostik discovery OAuth
+
+Metadata resource dan authorization server tersedia tanpa login, termasuk ketika MCP belum diaktifkan. Ini hanya mengumumkan kapabilitas; registrasi, authorize dan akses MCP tetap mengikuti aktivasi serta verifikasi privasi.
+
+Di **Tekma MCP Settings → Connection details**, simpan konfigurasi lalu klik **Periksa discovery OAuth**. Pemeriksaan tanpa cookie login memvalidasi JSON, issuer dan resource pada URL canonical serta mencoba endpoint API fallback jika canonical gagal. Respons 403, HTML atau kegagalan jaringan mengarah pada pemeriksaan proxy/WAF/routing; hasil browser tidak membuktikan bahwa jaringan penyedia AI dapat mengakses site.
+
+Endpoint **Connection Status** menampilkan kesiapan, alasan konfigurasi belum lengkap, DCR advertised/available, alasan CIMD nonaktif, dan URL discovery. Endpoint ini tidak mengembalikan callback, client secret atau token. `external_reachability: not_checked` berarti server tidak melakukan probe jaringan sendiri.
+
+Jika client tidak menemukan DCR, isi Registration URL dengan endpoint Register di atas. Pastikan callback sama persis dengan yang ditampilkan client, termasuk seluruh path. CIMD opsional jika memakai DCR. Muat ulang atau buat ulang konektor untuk memperbarui metadata tersimpan.
+
+**Enable Root Discovery Aliases** melayani JSON langsung pada `/.well-known/oauth-authorization-server` dan `/.well-known/oauth-protected-resource`. Opsi tetap nonaktif secara default untuk menghindari benturan dengan OAuth aplikasi lain. Issuer canonical tetap `/tekma-mcp`; root aliases tidak mengganti issuer.
+
 ## Privasi dan batas teknis
 
 - Penggunaan data TEKMA dibatasi untuk analisis saat ini. Dilarang menyimpan hasil atau turunannya ke memori lintas chat, profil, basis pengetahuan, dataset pelatihan atau evaluasi, fine-tuning dan peningkatan model. Kebijakan dikirim melalui instruksi MCP dan deskripsi tool. Metadata id.tekma/privacy bersifat informatif dan tidak mengaktifkan kontrol platform.
@@ -160,11 +172,11 @@ Scope tekma:read. Authorization Code + PKCE S256. Token akses berlaku satu jam d
 - Persetujuan admin adalah konfirmasi manual. Server tidak dapat mengaudit pengaturan internal AI atau membedakan workspace yang memakai callback umum yang sama. Terapkan pembatasan workspace melalui pengelolaan aplikasi di penyedia AI. Tinjau ulang setelah perubahan callback atau client.
 - Response menggunakan Cache-Control no-store. Logger aplikasi hanya mencatat nama tool, status dan durasi. Konektor tidak menyimpan hasil untuk percakapan berikutnya. Periksa juga log Frappe, reverse proxy, APM, Redis dan kode laporan. Jangan catat payload, header Authorization atau query OAuth. Data kolom yang diizinkan dikirim ke client tanpa penyamaran otomatis.
 
-## Konfigurasi melalui file
+## Konfigurasi dan batas bawaan
 
 Konfigurasi dikelola melalui **Tekma MCP Settings** di Desk.
 
-Dalam mode file, menghilangkan kunci `ignore_doctypes` menggunakan 62 nama awal. Nilai `[]` menghapus semua pengecualian. Daftar yang diisi menggantikan seluruh daftar awal.
+Ignore DocTypes menggunakan 62 nama awal. Kosongkan field untuk menghapus semua pengecualian. Batas berikut merupakan nilai bawaan internal aplikasi.
 
 | Pengaturan | Default | Fungsi |
 |---|---|---|

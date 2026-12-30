@@ -211,11 +211,56 @@ class Tests(unittest.TestCase):
         frappe.local.request = Attr(method="GET", path="/.well-known/oauth-authorization-server")
         with self.assertRaises(oauth._Discovery) as exc:
             oauth.discovery()
-        self.assertEqual(exc.exception.response.headers["Location"], cfg.base_url()+cfg.AUTH_METADATA)
+        self.assertEqual(unpack(exc.exception.response)["issuer"], cfg.issuer())
         conf["root_discovery"] = False
         oauth.discovery()
         conf["privacy_verified"] = False
-        self.assertEqual(oauth.authorization_server().status_code,503)
+        self.assertEqual(oauth.authorization_server().status_code,200)
+
+    def test_discovery_public_while_access_remains_disabled(self):
+        self.settings.update(enabled=False, privacy_verified=False, allow_dynamic_registration=True)
+        self.assertEqual(unpack(oauth.authorization_server())["registration_endpoint"],
+                         cfg.base_url() + cfg.OAUTH_PREFIX + "register")
+        self.assertEqual(oauth.register().status_code, 403)
+        self.assertFalse(cfg.access_allowed(frappe.session.user))
+        for path in (cfg.AUTH_METADATA, cfg.RESOURCE_METADATA):
+            frappe.local.request = Attr(method="GET", path=path)
+            with self.assertRaises(oauth._Discovery) as exc:
+                oauth.discovery()
+            self.assertEqual(exc.exception.response.status_code, 200)
+        diagnostic = unpack(oauth.status())
+        self.assertFalse(diagnostic["ready"])
+        self.assertTrue(diagnostic["dcr"]["advertised"])
+        self.assertFalse(diagnostic["dcr"]["available"])
+        self.assertNotIn("client.example.invalid", json.dumps(diagnostic))
+
+    def test_root_discovery_aliases_preserve_issuer_and_are_opt_in(self):
+        self.settings.update(enabled=False, privacy_verified=False)
+        for root, key, expected in (
+            ("/.well-known/oauth-authorization-server", "issuer", cfg.issuer()),
+            ("/.well-known/oauth-protected-resource", "resource", cfg.resource()),
+        ):
+            frappe.local.request = Attr(method="GET", path=root)
+            self.settings["root_discovery"] = False
+            self.assertIsNone(oauth.discovery())
+            self.settings["root_discovery"] = True
+            with self.assertRaises(oauth._Discovery) as exc:
+                oauth.discovery()
+            self.assertEqual(unpack(exc.exception.response)[key], expected)
+            self.assertEqual(exc.exception.response.headers["Cache-Control"], "no-store")
+            frappe.local.request.method = "POST"
+            self.assertIsNone(oauth.discovery())
+
+    def test_status_reasons_and_invalid_origin(self):
+        self.assertTrue(unpack(oauth.status())["ready"])
+        self.settings.update(allow_dynamic_registration=False, clients={}, allowed_redirect_uris=[])
+        diagnostic = unpack(oauth.status())
+        failed = {c["name"] for c in diagnostic["checks"] if not c["ok"]}
+        self.assertEqual(failed, {"callbacks", "client_registration"})
+        self.assertNotIn("registration_endpoint", unpack(oauth.authorization_server()))
+        self.settings["base_url"] = "http://invalid.test"
+        self.assertEqual(oauth.authorization_server().status_code, 503)
+        self.assertEqual(oauth.status().status_code, 503)
 
     def test_cimd_signed_in_approved_and_validated(self):
         from tekma_mcp import cimd
