@@ -421,6 +421,30 @@ class Tests(unittest.TestCase):
             self.assertFalse(cfg.settings()["allow_dynamic_registration"])
             self.assertEqual(cfg.settings()["ignore_doctypes"], list(cfg.DEFAULT_IGNORE))
 
+    def test_consent_csp_allows_only_validated_callback_origin(self):
+        sessions = types.ModuleType("frappe.sessions")
+        sessions.get_csrf_token = lambda: "test-csrf"
+        frappe.request = Attr(method="GET", headers={})
+        uri = "https://client.example.invalid/cb"
+        form = {"client_id": "test", "redirect_uri": uri, "response_type": "code",
+                "code_challenge_method": "S256", "code_challenge": "A" * 43, "state": "test"}
+        with patch.dict(sys.modules, {"frappe.sessions": sessions}), \
+             patch.object(oauth, "_request_form", return_value=form), \
+             patch.object(store, "rate_limit", return_value=True), \
+             patch.object(store, "put") as put:
+            reply = oauth.authorize()
+            self.assertEqual(reply.status_code, 200)
+            policy = reply.headers["Content-Security-Policy"]
+            self.assertIn("form-action 'self' https://client.example.invalid;", policy)
+            self.assertIn("frame-ancestors 'none'", policy)
+            self.assertNotIn("*", policy)
+            self.assertIn('name="csrf_token"', reply.get_data(as_text=True))
+            put.assert_called_once()
+            put.reset_mock()
+            form["redirect_uri"] = "https://unapproved.example/callback"
+            self.assertEqual(oauth.authorize().status_code, 400)
+            put.assert_not_called()
+
     def test_callback_validation(self):
         for url in ["http://foo.test", "https://*.example.com/cb", "https://user@host/cb",
                     "https://host/cb#section", "https://host/cb?code=x", "https://host:bad"]:

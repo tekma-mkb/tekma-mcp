@@ -333,6 +333,10 @@ def authorize():
             store.put("consent", nonce, {**info, "user": frappe.session.user,
                       "sid": frappe.session.sid}, CONSENT_TTL)
             esc = html.escape
+            # Browsers can apply form-action to the POST's redirect destination.
+            # Only the already validated callback origin may receive that redirect.
+            callback = urlsplit(info["redirect_uri"])
+            callback_origin = "https://" + quote(callback.netloc, safe="[]:.-")
             body = f"""<!doctype html><html lang="id"><meta charset="utf-8"><title>Tekma MCP</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><style>
 body{{font:16px system-ui,sans-serif;background:#f4f6f8;color:#172b46;margin:0;padding:32px}}
@@ -352,7 +356,7 @@ code{{overflow-wrap:anywhere}}</style><main><h1>Tekma MCP</h1>
 </form></main></html>"""
             return Response(body, content_type="text/html; charset=utf-8", headers={
                 "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+                "Content-Security-Policy": f"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' {callback_origin}; frame-ancestors 'none'; base-uri 'none'",
             })
         user = frappe.session.user
         csrf = frappe.session.data.get("csrf_token")
