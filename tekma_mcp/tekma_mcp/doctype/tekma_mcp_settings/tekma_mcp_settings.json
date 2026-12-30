@@ -1,0 +1,90 @@
+{
+  "doctype": "DocType",
+  "name": "Tekma MCP Settings",
+  "module": "Tekma MCP",
+  "issingle": 1,
+  "engine": "InnoDB",
+  "fields": [
+    {
+      "fieldname": "enabled",
+      "label": "Enable Tekma MCP",
+      "fieldtype": "Check",
+      "default": "0"
+    },
+    {
+      "fieldname": "base_url",
+      "label": "ERPNext Base URL",
+      "fieldtype": "Data",
+      "description": "Contoh https://erp.tekma.id"
+    },
+    {
+      "fieldname": "callbacks",
+      "label": "Allowed OAuth Callback URLs",
+      "fieldtype": "Small Text",
+      "description": "Salin URL persis dari client OAuth. Satu URL HTTPS per baris."
+    },
+    {
+      "fieldname": "allow_dynamic_registration",
+      "label": "Allow Dynamic Client Registration",
+      "fieldtype": "Check",
+      "default": "0"
+    },
+    {
+      "fieldname": "clients_json",
+      "label": "Static public clients",
+      "fieldtype": "Code",
+      "options": "JSON",
+      "description": "{\"client-id\":[\"https://client.example.com/callback\"]}"
+    },
+    {
+      "fieldname": "privacy_verified",
+      "label": "Privacy controls verified",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Saya telah memverifikasi bahwa semua client dan workspace terkait melarang memori lintas percakapan dan penggunaan data TEKMA untuk training. MCP tidak dapat memeriksa pengaturan penyedia AI."
+    },
+    {
+      "fieldname": "links",
+      "label": "Connection details",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "endpoints",
+      "label": "OAuth endpoints",
+      "fieldtype": "HTML"
+    },
+    {
+      "fieldname": "scope_section",
+      "label": "Data access",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "ignore_doctypes",
+      "label": "Ignore DocTypes",
+      "fieldtype": "Text",
+      "default": "Tekma MCP Settings\nUser\nHas Role\nRole\nUser Permission\nRole Profile\nDocType\nDocField\nDocPerm\nCustom DocPerm\nCustom Field\nProperty Setter\nOAuth Client\nOAuth Bearer Token\nOAuth Authorization Code\nOAuth Provider Settings\nOAuth Settings\nConnected App\nToken Cache\nSocial Login Key\nLDAP Settings\nSystem Settings\nServer Script\nClient Script\nReport\nPrint Format\nFile\nCommunication\nEmail Account\nEmail Queue\nEmail Queue Recipient\nWebhook\nWebhook Header\nWebhook Request Log\nIntegration Request\nError Log\nAccess Log\nActivity Log\nVersion\nDeleted Document\nPrepared Report\nSalary Slip\nSalary Structure\nSalary Structure Assignment\nBank Account\nEmployee\nPayroll Entry\nAdditional Salary\nEmployee Bank Account\nOAuth Client Role\nUser Social Login\nNotification Log\nComment\nDocShare\nWorkflow Action\nData Export\nData Import\nScheduled Job Log\nEmail Domain\nSMS Settings\nNotification\nCustom HTML Block",
+      "description": "Satu nama DocType per baris. Hapus nama untuk mengikuti izin akun OAuth. Kosongkan untuk menghapus semua pengecualian. Berlaku juga untuk DocType utama laporan."
+    }
+  ],
+  "field_order": [
+    "enabled",
+    "base_url",
+    "callbacks",
+    "allow_dynamic_registration",
+    "clients_json",
+    "privacy_verified",
+    "links",
+    "endpoints",
+    "scope_section",
+    "ignore_doctypes"
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    }
+  ],
+  "track_changes": 1
+}
