@@ -9,3 +9,12 @@ app_license = "MIT"
 auth_hooks = ["tekma_mcp.oauth.authenticate"]
 before_request = ["tekma_mcp.oauth.discovery"]
 after_request = ["tekma_mcp.oauth.after_request"]
+
+
+# Fallback routing for v15. Root aliases are explicitly opted in via Settings.
+website_redirects = [
+    {"source": "/.well-known/oauth-protected-resource/api/method/tekma_mcp.api.mcp",
+     "target": "/api/method/tekma_mcp.oauth.protected_resource"},
+    {"source": "/.well-known/oauth-authorization-server/tekma-mcp",
+     "target": "/api/method/tekma_mcp.oauth.authorization_server"},
+]

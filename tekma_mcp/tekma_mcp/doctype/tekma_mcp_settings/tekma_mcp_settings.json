@@ -27,7 +27,27 @@
       "fieldname": "allow_dynamic_registration",
       "label": "Allow Dynamic Client Registration",
       "fieldtype": "Check",
-      "default": "0"
+      "default": "1"
+    },
+    {
+      "fieldname": "cimd_urls",
+      "label": "Allowed CIMD Metadata URLs",
+      "fieldtype": "Small Text",
+      "description": "Salin URL Client ID Metadata Document persis dari ChatGPT, satu per baris. Kosong berarti CIMD nonaktif."
+    },
+    {
+      "fieldname": "allow_client_secret",
+      "label": "Allow OAuth Client Secret (POST)",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Izinkan DCR dengan client_secret_post. PKCE tetap wajib."
+    },
+    {
+      "fieldname": "root_discovery",
+      "label": "Enable Root Discovery Aliases",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Opsional untuk site khusus MCP. Jangan aktifkan jika OAuth root digunakan app lain."
     },
     {
       "fieldname": "clients_json",
@@ -71,6 +91,9 @@
     "base_url",
     "callbacks",
     "allow_dynamic_registration",
+    "cimd_urls",
+    "allow_client_secret",
+    "root_discovery",
     "clients_json",
     "privacy_verified",
     "links",

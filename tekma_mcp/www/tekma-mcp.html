@@ -1,0 +1,81 @@
+{% extends "templates/web.html" %}
+{% block title %}Tekma MCP{% endblock %}
+{% block page_content %}
+<style>
+.tekma-help{max-width:980px;margin:auto;padding:28px 0 40px;color:var(--text-color,#24372e)}
+.tekma-help h1{font-size:clamp(30px,5vw,46px);margin-bottom:12px}.tekma-help h2{font-size:21px;margin:0 0 14px}
+.tekma-help .hero{padding:30px;background:var(--subtle-fg,#edf5ff);border-radius:14px;margin-bottom:24px}
+.tekma-help .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.tekma-help section{padding:22px;border:1px solid var(--border-color,#d5e1dc);border-radius:12px;margin-bottom:16px}
+.tekma-help code{overflow-wrap:anywhere;white-space:normal}.tekma-help pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0;padding:12px;background:var(--subtle-fg,#f4f6f5);border-radius:8px}
+.tekma-help .action{display:inline-block;background:#007fff;color:white;padding:10px 16px;border-radius:8px;font-weight:600;margin:12px 8px 4px 0}
+.tekma-help .secondary{background:transparent;border:1px solid var(--border-color,#c9d9d0);color:inherit}
+.tekma-help .apps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:24px}
+.tekma-help .app-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;margin:0;padding:24px}
+.tekma-help .app-top{width:100%;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.tekma-help .app-icon{width:64px;height:64px;object-fit:contain;border-radius:14px;flex:none}
+.tekma-help .status-pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;background:#eaf7ef;color:#13613c}
+.tekma-help .soon{background:var(--subtle-fg,#eef1f4);color:var(--text-muted,#5e6b78);border:1px solid var(--border-color,#d5e1dc)}
+.tekma-help .app-card p{flex:1;line-height:1.6}.tekma-help .app-card h2{margin:0 0 6px}
+.tekma-help .app-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;width:100%;margin-top:6px}
+.tekma-help [aria-disabled="true"]{margin-top:12px;display:inline-block;background:var(--subtle-fg,#f1f4f7);border:1px solid var(--border-color,#d5e1dc);border-radius:8px;color:var(--text-muted,#66717a);padding:10px 16px}
+.tekma-help li{margin-bottom:8px}.tekma-help a{overflow-wrap:anywhere}
+</style>
+<div class="tekma-help">
+  <div class="hero">
+    <h1>Tekma MCP</h1>
+    <p>Analisis ERPNext v15 dari ChatGPT dan client MCP kompatibel. Gunakan akun ERPNext Anda untuk membaca laporan sesuai izin.</p>
+  </div>
+  <div class="apps" aria-label="Aplikasi MCP">
+    <section class="app-card">
+      <div class="app-top"><img class="app-icon" src="/assets/tekma_mcp/images/tekma-mcp.png" width="64" height="64" alt=""><span class="status-pill">Tersedia</span></div>
+      <h2>Tekma MCP for ChatGPT</h2>
+      <p>Analisis laporan, pencarian dokumen, dan dashboard penjualan interaktif melalui konektor ChatGPT dengan akun OAuth ERPNext.</p>
+      <div class="app-actions"><a class="action" href="#chatgpt-setup">Panduan koneksi</a><a class="action secondary" href="https://chatgpt.com/">Buka ChatGPT</a></div>
+    </section>
+    <section class="app-card">
+      <div class="app-top"><img class="app-icon" src="/assets/tekma_mcp/images/tekma-mcp.png" width="64" height="64" alt=""><span class="status-pill soon">Coming soon</span></div>
+      <h2>Tekma MCP for Claude</h2>
+      <p>Koneksi Tekma MCP untuk Claude sedang direncanakan. Panduan dan pengujian kompatibilitas akan disediakan saat sudah siap.</p>
+      <span role="button" aria-disabled="true">Segera hadir</span>
+    </section>
+  </div>
+  <div class="grid">
+    <section id="chatgpt-setup"><h2>Hubungkan ChatGPT</h2>
+      <ol><li>Admin menyiapkan Tekma MCP Settings dan menambahkan callback OAuth dari ChatGPT.</li>
+      <li>Di pengaturan konektor, gunakan URL MCP di bawah dan pilih OAuth. DCR tersedia jika diaktifkan. CIMD memerlukan URL metadata client yang disetujui admin.</li>
+      <li>Login ERPNext, periksa akun dan callback, lalu izinkan akses baca.</li></ol>
+      <p>URL server adalah domain site ini diikuti <code>/api/method/tekma_mcp.api.mcp</code>.</p>
+      <p>Scope <code>tekma:read</code>. PKCE S256 wajib.</p>
+    </section>
+    <section><h2>Analisis dengan MCP</h2>
+      <ul><li>Buka dashboard penjualan. Pilih perusahaan, Customer dan periode. Kecualikan pelanggan melalui Sales Person.</li>
+      <li>Bandingkan dua periode penjualan, atau tampilkan laporan General Ledger dan Stock Balance.</li>
+      <li>Masukkan filter yang diperlukan laporan dan lanjutkan halaman hasil sampai selesai.</li></ul>
+      <p>Contoh prompt</p><pre>Tampilkan dashboard penjualan bulan ini dan kecualikan pelanggan yang ditangani Sales Person tertentu.</pre>
+    </section>
+    <section><h2>Pemeriksaan koneksi</h2>
+      <ul><li><a href="/api/method/tekma_mcp.oauth.status">Status koneksi</a></li>
+      <li><a href="/.well-known/oauth-protected-resource/api/method/tekma_mcp.api.mcp">Protected resource metadata</a></li>
+      <li><a href="/.well-known/oauth-authorization-server/tekma-mcp">Authorization metadata</a></li>
+      <li><a href="/app/tekma-mcp-settings">Pengaturan admin</a></li></ul>
+      <p>Jika DCR tidak tersedia, periksa Registration URL pada metadata. Jika server belum aktif, hubungi admin.</p>
+    </section>
+  </div>
+  <section><h2>Instalasi administrator</h2>
+    <p>Jalankan dari direktori Frappe Bench. Ganti SITE sesuai site staging atau produksi setelah pengujian.</p>
+    <pre>bench get-app --branch version-15 https://github.com/tekma-mkb/tekma-mcp.git
+bench --site SITE install-app tekma_mcp
+bench --site SITE migrate
+bench build --app tekma_mcp
+bench restart</pre>
+    <div class="app-actions">
+      <a class="action" href="https://github.com/tekma-mkb/tekma-mcp/archive/refs/heads/version-15.zip">Unduh aplikasi Frappe (ZIP)</a>
+      <a class="action secondary" href="https://github.com/tekma-mkb/tekma-mcp/tree/version-15">Source &amp; README</a>
+      <a class="action secondary" href="/assets/tekma_mcp/images/tekma-mcp.png" download="tekma-mcp.png">Unduh logo MCP</a>
+    </div>
+    <p>Unduhan ZIP merupakan source aplikasi Frappe, bukan installer desktop. Gunakan branch version-15 untuk update.</p>
+  </section>
+  <section><h2>Akses dan privasi</h2><p>Tekma MCP hanya menyediakan akses baca melalui OAuth khusus MCP. Hak akses mengikuti akun ERPNext dan Ignore DocTypes. Jangan menyimpan data TEKMA dalam memory, dataset training atau fine-tuning. Admin perlu memverifikasi pengaturan privasi client AI serta retensi data sebelum aktivasi.</p></section>
+</div>
+{% endblock %}

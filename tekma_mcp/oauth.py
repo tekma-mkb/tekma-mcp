@@ -8,13 +8,14 @@ import hashlib
 import hmac
 import html
 import re
+import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl, quote
 
 import frappe
 from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Response
 
-from . import config as cfg, store
+from . import config as cfg, store, cimd
 
 ACCESS_PREFIX = "tmcp_at_"
 REFRESH_PREFIX = "tmcp_rt_"
@@ -45,14 +46,33 @@ def unauthorized():
     return response({"error": "invalid_token"}, 401, {"WWW-Authenticate": challenge_header()})
 
 def _client(client_id):
+    if cimd.approved(client_id):
+        return store.get("cimd", client_id)
     if not isinstance(client_id, str) or not IDENTIFIER.fullmatch(client_id):
         return None
     fixed = cfg.mapping("clients").get(client_id)
     if isinstance(fixed, list):
         return {"redirect_uris": fixed}
-    if cfg.settings().get("allow_dynamic_registration") is True:
-        return store.get("client", client_id)
+    if cfg.settings().get("allow_dynamic_registration", True) is True:
+        client = store.get("client", client_id)
+        if client and client.get("auth_method") == "client_secret_post" and cfg.settings().get("allow_client_secret") is not True:
+            return None
+        return client
     return None
+
+def _client_auth(client, form):
+    if not client or frappe.request.headers.get("Authorization"):
+        return False
+    method = client.get("auth_method", "none")
+    secret = form.get("client_secret")
+    if method == "none":
+        return secret in (None, "")
+    if method != "client_secret_post" or cfg.settings().get("allow_client_secret") is not True:
+        return False
+    return (isinstance(secret, str) and 0 < len(secret) <= 256
+            and isinstance(client.get("secret_digest"), str)
+            and hmac.compare_digest(store.digest(secret), client["secret_digest"]))
+
 
 def _redirect_allowed(uri):
     allowed = cfg.settings().get("allowed_redirect_uris")
@@ -101,9 +121,49 @@ def authorization_metadata():
             "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
             "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
             "scopes_supported": [cfg.SCOPE], "authorization_response_iss_parameter_supported": True}
-    if cfg.settings().get("allow_dynamic_registration") is True:
+    if cfg.settings().get("allow_dynamic_registration", True) is True:
         data["registration_endpoint"] = prefix + "register"
+    urls = cfg.settings().get("cimd_urls", [])
+    data["client_id_metadata_document_supported"] = isinstance(urls, list) and any(cimd.approved(url) for url in urls)
+    if cfg.settings().get("allow_client_secret") is True:
+        data["token_endpoint_auth_methods_supported"].append("client_secret_post")
     return data
+
+
+def _metadata_reply(kind):
+    if not cfg.enabled():
+        return error("temporarily_unavailable", 503)
+    try:
+        return response(protected_metadata() if kind == "resource" else authorization_metadata())
+    except cfg.Refused:
+        return error("temporarily_unavailable", 503)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def protected_resource():
+    return _metadata_reply("resource")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def authorization_server():
+    return _metadata_reply("authorization")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def status():
+    active = cfg.enabled()
+    try:
+        return _status_response(active)
+    except cfg.Refused:
+        return error("temporarily_unavailable", 503)
+
+def _status_response(active):
+    return response({"enabled": active, "resource": cfg.resource(),
+        "issuer": cfg.issuer(), "scope": cfg.SCOPE,
+        "registration_endpoint": authorization_metadata().get("registration_endpoint") if active else None,
+        "cimd": active and authorization_metadata()["client_id_metadata_document_supported"],
+        "read_only": True})
+
 
 class _Discovery(HTTPException):
     def __init__(self, reply):
@@ -113,14 +173,13 @@ def discovery():
     req = getattr(frappe.local, "request", None)
     if not req or req.method not in ("GET", "HEAD"):
         return
-    if req.path in (cfg.RESOURCE_METADATA, cfg.AUTH_METADATA):
-        if not cfg.enabled():
-            raise _Discovery(error("temporarily_unavailable", 503))
-        try:
-            body = protected_metadata() if req.path == cfg.RESOURCE_METADATA else authorization_metadata()
-            raise _Discovery(response(body))
-        except cfg.Refused:
-            raise _Discovery(error("temporarily_unavailable", 503)) from None
+    path = req.path.rstrip("/")
+    if path in (cfg.RESOURCE_METADATA, cfg.AUTH_METADATA):
+        raise _Discovery(_metadata_reply("resource" if path == cfg.RESOURCE_METADATA else "authorization"))
+    aliases = {"/.well-known/oauth-protected-resource": cfg.RESOURCE_METADATA,
+               "/.well-known/oauth-authorization-server": cfg.AUTH_METADATA}
+    if path in aliases and cfg.settings().get("root_discovery") is True and cfg.enabled():
+        raise _Discovery(_redirect(cfg.base_url() + aliases[path]))
 
 def after_request(response, request):
     if response is not None and request is not None and request.path == cfg.MCP_PATH:
@@ -164,8 +223,20 @@ def authenticate():
 
 def _authorize_args(data):
     client_id = data.get("client_id")
-    client = _client(client_id)
     uri = data.get("redirect_uri")
+    if cimd.approved(client_id):
+        if not _redirect_allowed(uri):
+            raise cfg.Refused("Invalid client or redirect.")
+        # No outbound requests before Frappe login. Validate the document again
+        # on each signed-in authorization and retain only approved redirects.
+        if frappe.session.user == "Guest":
+            client = {"redirect_uris": [uri]}
+        elif cfg.access_allowed(frappe.session.user):
+            client = cimd.resolve(client_id, _redirect_allowed, CLIENT_TTL)
+        else:
+            raise cfg.Refused("Access denied.")
+    else:
+        client = _client(client_id)
     if not _valid_redirect(client, uri):
         raise cfg.Refused("Invalid client or redirect.")
     if data.get("response_type") != "code" or data.get("code_challenge_method") != "S256":
@@ -183,7 +254,7 @@ def _authorize_args(data):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def register():
-    if not cfg.enabled() or cfg.settings().get("allow_dynamic_registration") is not True:
+    if not cfg.enabled() or cfg.settings().get("allow_dynamic_registration", True) is not True:
         return error("access_denied", 403)
     if not store.rate_limit("register-ip", _ip(), 10, 3600) or not store.rate_limit("register-site", "site", 50, 3600):
         return error("temporarily_unavailable", 429)
@@ -196,17 +267,24 @@ def register():
     redirects = data.get("redirect_uris")
     if not isinstance(redirects, list) or not 1 <= len(redirects) <= 5 or not all(_redirect_allowed(r) for r in redirects):
         return error("invalid_redirect_uri")
-    if data.get("token_endpoint_auth_method", "none") != "none":
+    method = data.get("token_endpoint_auth_method", "none")
+    if method != "none" and (method != "client_secret_post" or cfg.settings().get("allow_client_secret") is not True):
         return error("invalid_client_metadata")
     for key, supported in (("response_types", {"code"}), ("grant_types", {"authorization_code", "refresh_token"})):
         if key in data and (not isinstance(data[key], list) or not data[key] or
                             not all(isinstance(v, str) and v in supported for v in data[key])):
             return error("invalid_client_metadata")
     client_id = store.random_id("tmcp_client_")
-    store.put("client", client_id, {"redirect_uris": redirects}, CLIENT_TTL)
-    return response({"client_id": client_id, "redirect_uris": redirects, "response_types": ["code"],
+    client = {"redirect_uris": redirects, "auth_method": method}
+    extra = {}
+    if method == "client_secret_post":
+        secret = store.random_id("tmcp_secret_")
+        client["secret_digest"] = store.digest(secret)
+        extra = {"client_secret": secret, "client_secret_expires_at": int(time.time()) + CLIENT_TTL}
+    store.put("client", client_id, client, CLIENT_TTL)
+    return response({**extra,"client_id": client_id, "redirect_uris": redirects, "response_types": ["code"],
                      "grant_types": ["authorization_code", "refresh_token"],
-                     "token_endpoint_auth_method": "none", "scope": cfg.SCOPE}, 201)
+                     "token_endpoint_auth_method": method, "scope": cfg.SCOPE}, 201)
 
 @frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
 def authorize():
@@ -302,11 +380,9 @@ def token():
         return error("temporarily_unavailable", 429)
     try:
         form = _request_form()
-        if frappe.request.headers.get("Authorization") or form.get("client_secret"):
-            return error("invalid_client", 401)
         client_id = form.get("client_id")
         client = _client(client_id)
-        if not client:
+        if not _client_auth(client, form):
             return error("invalid_client", 401)
         if not _resource_ok(form.get("resource")) or form.get("scope", cfg.SCOPE) != cfg.SCOPE:
             return error("invalid_target")
@@ -343,7 +419,7 @@ def revoke():
     try:
         form = _request_form()
         value, client_id = form.get("token"), form.get("client_id")
-        if isinstance(value, str) and len(value) <= 150 and _client(client_id):
+        if isinstance(value, str) and len(value) <= 150 and _client_auth(_client(client_id), form):
             for kind in ("access", "refresh"):
                 entry = store.get(kind, value)
                 if entry and entry.get("client_id") == client_id:

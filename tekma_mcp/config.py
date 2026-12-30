@@ -1,10 +1,9 @@
-"""Fail-closed, administrator-owned configuration from site_config.json."""
+"""Fail-closed, administrator-owned configuration from Tekma MCP Settings."""
 import json
 from urllib.parse import urlsplit, parse_qsl
 
 import frappe
 
-KEY = "tekma_mcp"
 MCP_PATH = "/api/method/tekma_mcp.api.mcp"
 OAUTH_PREFIX = "/api/method/tekma_mcp.oauth."
 ISSUER_PATH = "/tekma-mcp"
@@ -49,10 +48,6 @@ def valid_callback(uri):
         return False
 
 def settings():
-    raw = frappe.conf.get(KEY)
-    raw = raw if isinstance(raw, dict) else {}
-    if raw.get("configuration_source") == "site":
-        return raw
     # This is configuration only. Business data always uses the OAuth user.
     cached = getattr(frappe.local, "tekma_mcp_config", None)
     if cached is not None:
@@ -60,9 +55,12 @@ def settings():
     doc = frappe.get_single("Tekma MCP Settings")
     def lines(text):
         return [v.strip() for v in (text or "").splitlines() if v.strip()]
-    data = dict(raw, enabled=doc.enabled in (1, "1"), base_url=doc.base_url,
+    data = dict(enabled=doc.enabled in (1, "1"), base_url=doc.base_url,
                 allowed_redirect_uris=lines(doc.callbacks),
                 allow_dynamic_registration=doc.allow_dynamic_registration in (1, "1"),
+                cimd_urls=lines(doc.get("cimd_urls")),
+                root_discovery=doc.get("root_discovery") in (1, "1"),
+                allow_client_secret=doc.get("allow_client_secret") in (1, "1"),
                 privacy_verified=doc.privacy_verified in (1, "1"),
                 clients=json.loads(doc.clients_json or "{}"),
                 ignore_doctypes=lines(doc.ignore_doctypes) if doc.ignore_doctypes is not None else list(DEFAULT_IGNORE))

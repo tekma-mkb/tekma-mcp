@@ -45,3 +45,8 @@ def rate_limit(kind, identifier, maximum, seconds=60):
         1, key("rate:" + kind, identifier), seconds,
     )
     return int(count) <= maximum
+
+
+def replace(kind, identifier, payload, ttl):
+    if not frappe.cache.set(key(kind, identifier), json.dumps(payload, separators=(",", ":")), ex=ttl):
+        raise Refused("Could not store authorization state.")

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tekma · Penjualan</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#172824;--muted:#576e68;--line:#dce6e2;--wash:#f2f7f5;--green:#00755b;--red:#c04c36}
+@media(prefers-color-scheme:dark){:root{--bg:#17201f;--ink:#effaf6;--muted:#afc5bd;--line:#354c44;--wash:#22302c;--green:#62dcba;--red:#ff9981}}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1040px;margin:auto;padding:18px}
+header,.line,summary{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:16px}.brand-head{display:flex;align-items:center;gap:10px}.brand-icon{width:40px;height:40px;border-radius:9px;flex:none}h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.6px}h2{font-size:15px}small,label,footer,#status,#tooltip,summary{font-size:12px;color:var(--muted)}.brand{font-size:10px;color:var(--green);font-weight:750;letter-spacing:2px}.tag{font-size:11px;padding:5px 9px;border-radius:16px;color:var(--green);background:var(--wash)}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:10px;grid-template-columns:repeat(6,minmax(0,1fr))}label,details{min-width:0;grid-column:span 2}label:first-child,label:nth-child(2){grid-column:span 3}
+input,select,button,summary{font:inherit;font-size:13px;min-width:0;max-width:100%;width:100%;height:37px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);padding:6px 9px;margin-top:4px}button,summary{cursor:pointer}button:disabled{opacity:.6;cursor:wait}summary:after{content:"⌄"}details{font-size:12px;color:var(--muted);position:relative}#picker{background:var(--bg);border:1px solid var(--line);padding:10px;border-radius:10px;position:absolute;right:0;width:min(290px,85vw);z-index:3;box-shadow:0 8px 24px #0001}#choices{max-height:148px;overflow:auto}#choices label{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;color:var(--ink);padding:4px}input[type=checkbox]{width:16px;height:16px;accent-color:var(--green);flex:none;margin:0}
+.actions{display:flex;align-items:center;gap:8px;grid-column:1/-1;justify-content:flex-end}button{width:auto;padding:0 15px;font-weight:600}button[type=submit]{color:white;background:#006951;border-color:#006951}
+#status{margin:10px 0;overflow-wrap:anywhere}#status.error,.negative{color:var(--red)}
+.kpi{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;padding:14px;border-radius:13px;background:var(--wash)}strong{display:block;font-size:clamp(18px,3.7vw,24px);letter-spacing:-.7px;overflow-wrap:anywhere}#net{color:var(--green)}section{padding:16px 0 8px}#chart{width:100%;height:146px;display:block;overflow:visible}rect{cursor:pointer}rect:hover,rect:focus{opacity:.65}#tooltip{text-align:center;min-height:18px}table{font-size:13px;width:100%;border-collapse:collapse;margin-top:6px}th,td{text-align:right;border-bottom:1px solid var(--line);padding:9px 2px}th{font-size:11px;color:var(--muted);font-weight:500}th:first-child,td:first-child{text-align:left;max-width:35vw;overflow-wrap:anywhere}.link{padding:0;margin:0;color:var(--green);height:auto;border:0;text-align:left;overflow-wrap:anywhere}footer{margin-top:9px} [hidden]{display:none!important}
+@media(max-width:540px){main{padding:12px}label,details{grid-column:span 3}details,#teamBox{grid-column:span 6!important}.kpi{grid-template-columns:1fr 1fr}.kpi div:first-child{grid-column:span 2}.actions button{flex:1}#picker{width:100%}}
+</style>
+<main>
+<header><div class="brand-head"><img src="__TEKMA_MCP_LOGO__" class="brand-icon" width="40" height="40" alt=""><div><div class="brand">TEKMA / SALES</div><h1>Penjualan neto</h1></div></div><span class="tag">Hanya baca</span></header>
+<form id="form"><fieldset id="filters" disabled>
+<label>Perusahaan<select id="company" required></select></label>
+<label>Customer<input id="customer" list="names" placeholder="Semua · atau ID" autocomplete="off" maxlength="140"><datalist id="names"></datalist></label>
+<label>Dari<input type="date" id="start" required></label>
+<label>Sampai<input type="date" id="end" required></label>
+<div id="teamBox" style="grid-column:span 2;min-width:0"><span style="font-size:12px;color:var(--muted)">Sales Person</span><details id="team"><summary id="summary">Kecualikan sales</summary><div id="picker"><small>Keluarkan seluruh Customer yang ditangani salah satu Sales Person berikut.</small><input type="search" id="search" placeholder="Cari Sales Person" aria-label="Cari Sales Person"><div id="choices"></div><button type="button" id="done">Selesai</button></div></details></div>
+<div class="actions"><button type="button" id="reset">Semua pelanggan</button><button type="submit">Terapkan</button></div>
+</fieldset></form>
+<p id="status" role="status">Menunggu data dari ChatGPT…</p>
+<div id="results" hidden>
+<div class="kpi"><div><small id="currency">Neto</small><strong id="net"></strong></div><div><small>Faktur</small><strong id="count"></strong></div><div><small>Pelanggan</small><strong id="clients"></strong></div></div>
+<div id="analysis">
+<section><div class="line"><h2 id="trend"></h2><small id="range"></small></div>
+<svg id="chart" role="group" aria-label="Tren penjualan neto"></svg><div id="tooltip"></div></section>
+<section><div class="line"><h2>Penjualan per pelanggan</h2><small id="page"></small></div>
+<table><thead><tr><th>Customer</th><th>Faktur</th><th>Neto</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="line"><button id="prev">Sebelumnya</button><button id="next">Berikutnya</button></div></section>
+</div>
+<footer>Faktur submitted · sebelum pajak · termasuk retur. Pengecualian mengikuti Sales Team di master Customer saat ini.</footer>
+</div></main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), fmt=v=>Number(v).toLocaleString("id-ID",{maximumFractionDigits:4});
+const msg=(s,error=false)=>{el("status").textContent=s;el("status").className=error?"error":""};
+const text=(id,v)=>{el(id).textContent=v};
+let page=0,ranking=[],pending=0,serial=0,initId,timer,ready=false,hostOrigin="*",received=false;
+const selected=()=>Array.from(el("choices").querySelectorAll(":checked"),c=>c.value);
+function summary(){const n=selected().length;text("summary",n?n+" dikecualikan":"Kecualikan sales")}
+function renderPage(){
+  const rows=el("rows");rows.replaceChildren();
+  for(const r of ranking.slice(page*6,page*6+6)){
+    const tr=rows.insertRow(),link=document.createElement("button");
+    link.className="link";link.textContent=r.customer;
+    link.onclick=()=>{el("customer").value=r.customer;el("form").requestSubmit()};
+    tr.insertCell().append(link);tr.insertCell().textContent=fmt(r.count);
+    const value=tr.insertCell();value.textContent=fmt(r.net);if(Number(r.net)<0)value.className="negative";
+  }
+  text("page",ranking.length>6?(page+1)+" / "+Math.ceil(ranking.length/6):"");
+  el("prev").hidden=el("next").hidden=ranking.length<=6;
+  el("prev").disabled=!page;el("next").disabled=(page+1)*6>=ranking.length;
+}
+function chart(data){
+  const svg=el("chart"), values=data.map(d=>Number(d.net)), max=Math.max(0,...values),min=Math.min(0,...values);
+  const y=n=>8+(max-n)/(max-min||1)*130,w=600/data.length;
+  svg.replaceChildren();svg.setAttribute("viewBox","0 0 600 146");svg.setAttribute("preserveAspectRatio","none");
+  function shape(tag,attrs){
+    const node=document.createElementNS(svg.namespaceURI,tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+    svg.append(node);return node;
+  }
+  shape("line",{x1:0,x2:600,y1:y(0),y2:y(0),stroke:"var(--line)"});
+  data.forEach((d,i)=>{
+    const label=d.period+" · "+fmt(d.net),amount=values[i],width=Math.min(w*.76,64);
+    const bar=shape("rect",{x:w*(i+.5)-width/2,y:Math.min(y(amount),y(0)),width,
+      height:Math.max(2,Math.abs(y(amount)-y(0))),rx:Math.min(width/4,4),fill:amount<0?"var(--red)":"var(--green)",
+      tabindex:0,"aria-label":label});
+    bar.onpointerenter=bar.onfocus=bar.onclick=()=>text("tooltip",label);
+  });
+  text("range",data[0].period+" – "+data[data.length-1].period);
+  text("tooltip","Pilih batang untuk melihat nilai · hanya periode bertransaksi");
+}
+function stop(){clearTimeout(timer);pending=0;el("filters").disabled=false}
+function fail(reason){
+  stop();el("results").hidden=true;ranking=[];
+  for(const id of ["rows","chart","names","net","count","clients"])el(id).replaceChildren();
+  msg(reason,true);
+}
+function render(result){
+  if(result.isError)return fail(result.content?.[0]?.text||"Permintaan ditolak.");
+  const d=result.structuredContent,o=result._meta?.dashboard;
+  if(!d||!o)return fail("Data widget tidak lengkap. Buka ulang dashboard.");
+  received=true;stop();
+  el("company").replaceChildren(...o.companies.map(x=>new Option(x,x)));
+  if(!d.company)el("company").prepend(new Option("Pilih perusahaan",""));
+  el("company").value=d.company||"";el("start").value=d.from_date;el("end").value=d.to_date;
+  el("customer").value=d.customer||"";el("names").replaceChildren(...o.customers.map(x=>new Option(x,x)));
+  el("teamBox").hidden=!o.people.length;el("team").open=false;el("search").value="";
+  el("choices").replaceChildren(...o.people.map(person=>{
+    const l=document.createElement("label"),c=document.createElement("input");
+    c.type="checkbox";c.value=person;c.checked=d.exclude_sales_person.includes(person);
+    l.append(c,document.createTextNode(person));return l;
+  }));summary();
+  el("results").hidden=!d.company;
+  if(!d.company){msg(d.prompt);return}
+  const scope=[d.company,d.from_date+" – "+d.to_date,d.customer||"Semua pelanggan"];
+  if(d.exclude_sales_person.length)scope.push("Tanpa pelanggan dari "+d.exclude_sales_person.join(", "));
+  if(!o.people.length)scope.push("Filter Sales Person tidak tersedia");
+  if(!d.invoice_count)scope.push("Tidak ada faktur yang sesuai.");
+  msg(scope.join(" · "));
+  text("currency","Neto ("+d.currency+")");text("net",fmt(d.net));
+  text("clients",fmt(d.customer_count));text("count",fmt(d.invoice_count));
+  el("analysis").hidden=!d.invoice_count;ranking=o.ranking||[];page=0;renderPage();
+  text("trend",d.interval==="day"?"Tren harian":"Tren bulanan");
+  if(d.trend.length)chart(d.trend);
+}
+function send(method,params,id){
+  parent.postMessage({jsonrpc:"2.0",method,params,...(id?{id}:{})},hostOrigin);
+}
+window.addEventListener("message",event=>{
+  if(event.source!==parent||parent===window||(hostOrigin!=="*"&&event.origin!==hostOrigin))return;
+  const m=event.data;if(!m||m.jsonrpc!=="2.0")return;
+  if(!ready&&m.id===initId&&m.result){
+    if(event.origin!=="null")hostOrigin=event.origin;
+    ready=true;send("ui/notifications/initialized",{});return;
+  }
+  if(!ready)return;
+  if(m.method==="ui/notifications/tool-result"&&!pending)render(m.params);
+  if(pending&&m.id===pending){
+    if(m.error||!m.result)fail("Permintaan gagal. Periksa koneksi dan izin akun.");else render(m.result);
+  }
+  if(m.method==="ui/resource-teardown"){
+    parent.postMessage({jsonrpc:"2.0",id:m.id,result:{}},hostOrigin);
+  }
+});
+el("form").onsubmit=event=>{
+  event.preventDefault();if(pending)return;
+  const args={company:el("company").value,from_date:el("start").value,to_date:el("end").value,exclude_sales_person:selected()};
+  if(args.from_date>args.to_date){el("results").hidden=true;msg("Tanggal awal melewati tanggal akhir.",true);return}
+  if(args.exclude_sales_person.length>50){el("results").hidden=true;msg("Maksimal 50 Sales Person.",true);return}
+  const key=el("customer").value.trim();if(key)args.customer=key;
+  el("team").open=false;el("filters").disabled=true;el("results").hidden=true;msg("Menghitung penjualan…");
+  pending=++serial;timer=setTimeout(()=>fail("Waktu habis. Coba rentang yang lebih pendek."),60000);
+  if(ready)send("tools/call",{name:"sales_dashboard",arguments:args},pending);
+  else if(window.openai?.callTool){
+    const id=pending;window.openai.callTool("sales_dashboard",args).then(r=>{if(pending===id)render(r)})
+      .catch(()=>{if(pending===id)fail("Gagal memuat penjualan.")});
+  }else fail("Hubungkan kembali aplikasi.");
+};
+el("team").ontoggle=()=>{
+  const h=el("team").open?el("picker").offsetHeight:0;
+  el("teamBox").style.paddingBottom=h+"px";
+};
+el("choices").onchange=summary;el("done").onclick=()=>el("team").open=false;
+el("search").oninput=e=>{for(const l of el("choices").children)l.hidden=!l.textContent.toLowerCase().includes(e.target.value.toLowerCase())};
+el("reset").onclick=()=>{
+  el("customer").value="";for(const c of el("choices").querySelectorAll("input"))c.checked=false;
+  summary();el("form").requestSubmit();
+};
+el("prev").onclick=()=>{if(page>0){page--;renderPage()}};
+el("next").onclick=()=>{if((page+1)*6<ranking.length){page++;renderPage()}};
+el("company").onchange=()=>{el("customer").value="";el("names").replaceChildren()};
+function resize(){
+  const main=document.querySelector("main");
+  if(ready&&main)send("ui/notifications/size-changed",{height:Math.ceil(main.getBoundingClientRect().height)});
+}
+new ResizeObserver(resize).observe(document.querySelector("main"));
+initId=++serial;
+if(parent!==window)send("ui/initialize",{protocolVersion:"2026-01-26",appInfo:{name:"Tekma Sales",version:"1.0.0"},appCapabilities:{}},initId);
+function fallback(){
+  const host=window.openai;
+  if(!ready&&!received&&host?.toolOutput&&host.toolResponseMetadata?.dashboard)
+    render({structuredContent:host.toolOutput,_meta:host.toolResponseMetadata});
+}
+window.addEventListener("openai:set_globals",fallback);fallback();
+</script>
+</html>

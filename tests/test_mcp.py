@@ -67,19 +67,20 @@ class FakeDB:
 class Tests(unittest.TestCase):
     def setUp(self):
         frappe.conf.clear()
-        frappe.conf[cfg.KEY] = {"enabled": True, "configuration_source": "site", "privacy_verified": True, "base_url": "https://erp.example.invalid",
+        self.settings = {"enabled": True, "privacy_verified": True, "base_url": "https://erp.example.invalid",
                                 "allowed_redirect_uris": ["https://client.example.invalid/cb"],
                                 "clients": {"test": ["https://client.example.invalid/cb"]}}
         frappe.get_roles = lambda user=None: ["Reader"]
         frappe.db = FakeDB()
         frappe.flags.clear()
         frappe.local.clear()
+        frappe.local.tekma_mcp_config = self.settings
         frappe.session.update(user="reader@example.invalid", sid="sid")
         frappe.form_dict.clear()
 
     def test_configuration_fails_closed(self):
         self.assertTrue(cfg.access_allowed(frappe.session.user))
-        frappe.conf[cfg.KEY]["enabled"] = "true"
+        self.settings["enabled"] = "true"
         self.assertFalse(cfg.access_allowed(frappe.session.user))
 
     def test_all_system_roles(self):
@@ -94,8 +95,11 @@ class Tests(unittest.TestCase):
         self.assertFalse(cfg.access_allowed(frappe.session.user))
 
     def test_fixed_registry_contains_only_read_operations(self):
-        expected = {"site_info", "list_reports", "run_report", "list_doctypes", "describe_doctype",
+        expected = {"sales_dashboard", "site_info", "list_reports", "run_report", "list_doctypes", "describe_doctype",
                     "search_documents", "get_document", "count_documents", "aggregate"}
+        from tekma_mcp import read_tools
+        expected.update({"compare_periods","global_search","match_masters","customer_360","overdue_purchase_orders",
+                         "support_queue","crm_pipeline","hr_overview","find_users", *read_tools.REPORTS})
         self.assertEqual(set(tools.TOOLS), expected)
         self.assertTrue(all(x["annotations"]["readOnlyHint"] is True for x in tools.definitions()))
         for name in ("create_document", "update_document", "submit_document", "cancel_document", "delete_document", "run_action", "email_report", "attach_file"):
@@ -117,11 +121,12 @@ class Tests(unittest.TestCase):
             tools._order(fields, "name asc, grand_total desc")
 
     def test_blocked_doc_types(self):
-        frappe.conf[cfg.KEY]["doctypes"] = {"User": ["name"]}
+        self.settings["doctypes"] = {"User": ["name"]}
         with self.assertRaises(cfg.Refused):
             tools.describe_doctype("User")
 
     def test_desk_ignore_removal_persists(self):
+        frappe.local.clear()
         frappe.conf.clear()
         model = types.ModuleType("frappe.model.document")
         model.Document = Attr
@@ -139,7 +144,7 @@ class Tests(unittest.TestCase):
                         self.assertEqual(cfg.public_doctype(dt), dt not in expected)
 
     def test_removed_default_still_requires_read(self):
-        frappe.conf[cfg.KEY]["ignore_doctypes"] = ["User"]
+        self.settings["ignore_doctypes"] = ["User"]
         self.assertFalse(cfg.public_doctype("User"))
         meta = Attr(name="Employee")
         with patch.object(frappe, "get_meta", return_value=meta, create=True), patch.object(frappe, "has_permission", return_value=False, create=True) as perm:
@@ -158,7 +163,7 @@ class Tests(unittest.TestCase):
             tools._authorized(meta, [{"name": "public"}], ["name", "grand_total"])
 
     def test_scan_refuses_partial_total(self):
-        frappe.conf[cfg.KEY]["max_scan_rows"] = 1
+        self.settings["max_scan_rows"] = 1
         with patch.object(tools, "_read_rows", return_value=[{"name": "a"}, {"name": "b"}]):
             with self.assertRaises(cfg.Refused):
                 tools._scan(Attr(name="Sales Invoice"), ["name"], [])
@@ -194,6 +199,90 @@ class Tests(unittest.TestCase):
         with self.assertRaises(cfg.Refused):
             with readonly.transaction():
                 self.fail("must not execute")
+
+    def test_discovery_defaults_public_and_opt_in_alias(self):
+        conf = self.settings
+        self.assertIn("registration_endpoint", oauth.authorization_metadata())
+        self.assertFalse(oauth.authorization_metadata()["client_id_metadata_document_supported"])
+        self.assertEqual(unpack(oauth.protected_resource())["resource"], cfg.resource())
+        conf["allow_dynamic_registration"] = False
+        self.assertNotIn("registration_endpoint", unpack(oauth.authorization_server()))
+        conf["root_discovery"] = True
+        frappe.local.request = Attr(method="GET", path="/.well-known/oauth-authorization-server")
+        with self.assertRaises(oauth._Discovery) as exc:
+            oauth.discovery()
+        self.assertEqual(exc.exception.response.headers["Location"], cfg.base_url()+cfg.AUTH_METADATA)
+        conf["root_discovery"] = False
+        oauth.discovery()
+        conf["privacy_verified"] = False
+        self.assertEqual(oauth.authorization_server().status_code,503)
+
+    def test_cimd_signed_in_approved_and_validated(self):
+        from tekma_mcp import cimd
+        cid = "https://client.example.invalid/metadata.json"
+        uri = "https://client.example.invalid/cb"
+        conf = self.settings
+        conf["cimd_urls"] = [cid]
+        self.assertTrue(oauth.authorization_metadata()["client_id_metadata_document_supported"])
+        form = {"client_id":cid,"redirect_uri":uri,"response_type":"code","state":"state",
+                "code_challenge_method":"S256","code_challenge":"A"*43}
+        metadata = {"client_id":cid,"redirect_uris":[uri,"https://unapproved.example/cb"]}
+        with patch.object(cimd,"fetch",return_value=metadata) as fetch, patch.object(store,"replace") as replace:
+            frappe.session.user = "Guest"
+            self.assertEqual(oauth._authorize_args(form)["client_id"],cid)
+            fetch.assert_not_called()
+            frappe.session.user = "reader@example.invalid"
+            oauth._authorize_args(form)
+            replace.assert_called_once_with("cimd",cid,{"redirect_uris":[uri],"auth_method":"none"},oauth.CLIENT_TTL)
+            with patch.object(store,"get",return_value={"redirect_uris":[uri],"auth_method":"none"}):
+                self.assertTrue(oauth._client(cid))
+                conf["cimd_urls"] = []
+                self.assertIsNone(oauth._client(cid))
+            conf["cimd_urls"] = [cid]
+            metadata["token_endpoint_auth_method"] = "private_key_jwt"
+            with self.assertRaises(cfg.Refused):
+                oauth._authorize_args(form)
+            metadata["token_endpoint_auth_methods_supported"] = ["none", "private_key_jwt"]
+            self.assertEqual(oauth._authorize_args(form)["client_id"], cid)
+            metadata["token_endpoint_auth_methods_supported"] = ["private_key_jwt"]
+            with self.assertRaises(cfg.Refused):
+                oauth._authorize_args(form)
+        with patch.object(cimd.socket,"getaddrinfo",return_value=[(2,1,6,"",("127.0.0.1",443))]), patch.object(cimd.socket,"socket") as sock:
+            with self.assertRaises(cfg.Refused):
+                cimd.fetch(cid)
+            sock.assert_not_called()
+
+    def test_secret_post_registration_and_auth(self):
+        conf = self.settings
+        conf["allow_client_secret"] = True
+        uri = "https://client.example.invalid/cb"
+        payload = {"token_endpoint_auth_method":"client_secret_post","redirect_uris":[uri]}
+        frappe.request = Attr(is_json=True,args={},headers={},get_data=lambda:b"{}",get_json=lambda **kw:payload)
+        with patch.object(store,"rate_limit",return_value=True), patch.object(store,"put") as put:
+            result=unpack(oauth.register())
+            self.assertIn("client_secret",result)
+            client=put.call_args.args[2]
+            self.assertNotIn(result["client_secret"],str(client))
+            self.assertTrue(oauth._client_auth(client,{"client_secret":result["client_secret"]}))
+            self.assertFalse(oauth._client_auth(client,{}))
+            self.assertFalse(oauth._client_auth(client,{"client_secret":"wrong"}))
+            conf["allow_client_secret"] = False
+            self.assertFalse(oauth._client_auth(client,{"client_secret":result["client_secret"]}))
+            self.assertEqual(unpack(oauth.register())["error"],"invalid_client_metadata")
+
+    def test_read_shortcuts_reuse_guards(self):
+        from tekma_mcp import read_tools
+        for name,(report,_) in read_tools.REPORTS.items():
+            with patch.object(tools,"run_report",return_value={"rows":[]}) as run:
+                tools.dispatch(name,{"filters":{"company":"A"},"limit":10})
+                run.assert_called_once_with(report,{"company":"A"},10,None)
+        self.settings["ignore_doctypes"]=["User","Employee"]
+        with self.assertRaises(cfg.Refused):
+            tools.dispatch("find_users",{"text":"test"})
+        with self.assertRaises(cfg.Refused):
+            tools.dispatch("global_search",{"doctype":"Employee","text":"test"})
+        with self.assertRaises(cfg.Refused):
+            tools.dispatch("global_search",{"doctype":"Customer","text":"%"})
 
     def test_pkce(self):
         verifier = "A" * 43
@@ -269,16 +358,21 @@ class Tests(unittest.TestCase):
 
     def test_privacy_gate(self):
         for v in (None, False, "true", 1):
-            frappe.conf[cfg.KEY]["privacy_verified"] = v
+            self.settings["privacy_verified"] = v
             self.assertFalse(cfg.access_allowed(frappe.session.user))
 
     def test_desk_settings(self):
+        frappe.local.clear()
         frappe.conf.clear()
+        frappe.conf["tekma_mcp"] = {"configuration_source": "site", "enabled": True,
+                                     "privacy_verified": True, "max_scan_rows": 1}
         doc = Attr(enabled="1", privacy_verified="0",
                    callbacks="https://client.example.invalid/cb", base_url="https://erp.example.invalid",
                    allow_dynamic_registration="0")
         with patch.object(frappe, "get_single", return_value=doc, create=True):
             self.assertFalse(cfg.enabled())
+            self.assertNotIn("max_scan_rows", cfg.settings())
+            self.assertNotIn("configuration_source", cfg.settings())
             frappe.local.clear()
             doc.privacy_verified = 1
             self.assertTrue(cfg.access_allowed(frappe.session.user))
@@ -303,7 +397,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(frappe.AuthenticationError):
                 oauth.authenticate()
             frappe.db.user_enabled = 1
-            frappe.conf[cfg.KEY]["allowed_redirect_uris"] = []
+            self.settings["allowed_redirect_uris"] = []
             with self.assertRaises(frappe.AuthenticationError):
                 oauth.authenticate()
 
@@ -338,12 +432,121 @@ class Tests(unittest.TestCase):
         self.assertEqual(unpack(result)["result"]["_meta"]["id.tekma/privacy"],
                          {"memory":False,"training":False})
 
+    def test_dashboard_resource_and_registry(self):
+        from tekma_mcp import dashboard as dash
+        def rpc(method, params):
+            return unpack(api._dispatch({"jsonrpc":"2.0", "id":7, "method":method, "params":params}, frappe.session.user))
+        self.assertIn("resources",rpc("initialize",{})["result"]["capabilities"])
+        resources = rpc("resources/list",{})["result"]["resources"]
+        self.assertEqual(resources, [dash.RESOURCE])
+        body = rpc("resources/read", {"uri":dash.URI})["result"]["contents"][0]
+        self.assertEqual(body["mimeType"], "text/html;profile=mcp-app")
+        self.assertIn("ui/initialize", body["text"])
+        from pathlib import Path
+        import re
+        logo = Path("tekma_mcp/public/images/tekma-mcp.png").read_bytes()
+        self.assertEqual(base64.b64decode(re.search(r'data:image/png;base64,([^"]+)', body["text"])[1]), logo)
+        info = rpc("initialize", {"protocolVersion":"2025-11-25"})["result"]["serverInfo"]
+        self.assertEqual(info["icons"][0]["src"], cfg.base_url()+"/assets/tekma_mcp/images/tekma-mcp.png")
+        self.assertEqual(info["icons"][0]["sizes"], ["512x512"])
+        self.assertNotIn("icons", rpc("initialize",{"protocolVersion":"2025-06-18"})["result"]["serverInfo"])
+        page = Path("tekma_mcp/www/tekma-mcp.html").read_text()
+        self.assertEqual(page.count('class="app-icon"'),2)
+        self.assertIn("Tekma MCP for ChatGPT",page)
+        self.assertIn("Tekma MCP for Claude",page)
+        self.assertIn('aria-disabled="true">Segera hadir',page)
+        self.assertIn("error",rpc("resources/read", {"uri":"file:///etc/hosts"}))
+        specs = rpc("tools/list",{})["result"]["tools"]
+        spec = next(t for t in specs if t["name"] == dash.TOOL)
+        self.assertEqual(spec["_meta"]["ui"]["resourceUri"], dash.URI)
+        self.assertTrue(spec["annotations"]["readOnlyHint"])
+        self.assertEqual(spec["_meta"]["securitySchemes"][0]["scopes"], [cfg.SCOPE])
+        with self.assertRaises(cfg.Refused):
+            tools.dispatch(dash.TOOL, {"user":"Administrator"})
+
+    def test_dashboard_dates(self):
+        from tekma_mcp.dashboard import period
+        for pair in [("2026-02-30","2026-03-01"), ("2026-01-02","2026-01-01"), (None,"2026-01-01"), ([],{})]:
+            with self.assertRaises(cfg.Refused):
+                period(*pair)
+        self.assertTrue(period("2026-01-01","2026-05-01")[2])
+
+    def test_dashboard_sales_and_oauth(self):
+        from tekma_mcp import dashboard as dash
+        args = dict(company="T",from_date="2026-01-01",to_date="2026-01-31")
+        def meta(dt):
+            table = Attr(fieldtype="Table",options="Sales Team")
+            link = Attr(fieldtype="Link",options="Sales Person")
+            return Attr(name=dt,istable=dt=="Sales Team",get_permlevel_access=lambda *a,**kw:[0],
+                        get_field=lambda field:table if field=="sales_team" else link)
+        fields = dict.fromkeys(["name","customer","posting_date","base_net_total","company","docstatus","default_currency"])
+        invoices = [dict(name=str(i),posting_date="2026-01-02",customer=c,base_net_total=v)
+                    for i,(c,v) in enumerate([("Alpha","10.2"),("Beta","9.01"),("Alpha","-1.1"),
+                                              ("Private","777"),("Alpha","0.01"),("Beta","0.50")])]
+        def get_list(dt,fields,filters,**kw):
+            if dt=="Company":
+                return [dict(name="T",default_currency="IDR"),dict(name="U",default_currency="USD")]
+            if dt=="Sales Person":
+                return [dict(name="Rina"),dict(name="Sari")]
+            if dt=="Sales Invoice":
+                self.assertIn(["docstatus","=",1],filters)
+                self.assertIn(["posting_date","between",["2026-01-01","2026-01-31"]],filters)
+                self.assertIn(["company","=","T"],filters)
+                return [r for r in invoices if len(filters)==3 or r["customer"]==filters[-1][-1]]
+            if dt=="Customer":
+                return [dict(name=c) for c in filters[0][-1] if c in ("Alpha","Beta","Private")]
+            self.fail(dt)
+        def get_doc(dt,name):
+            self.assertEqual(dt,"Customer")
+            self.assertNotEqual(name,"Private")
+            return Attr(check_permission=lambda perm:self.assertEqual(perm,"read"),
+                        sales_team=[Attr(sales_person="Rina"),Attr(sales_person="Sari")] if name=="Beta" else [])
+        def perm(dt,ptype,doc=None):
+            self.assertEqual(frappe.session.user,"reader@example.invalid")
+            return doc not in ("Private","4")
+        with patch.object(frappe,"get_meta",side_effect=meta,create=True), patch.object(tools,"_fields",return_value=fields), \
+             patch.object(frappe,"get_list",side_effect=get_list,create=True), patch.object(frappe,"has_permission",side_effect=perm,create=True), \
+             patch.object(frappe,"get_doc",side_effect=get_doc,create=True):
+            run=dash.sales_dashboard
+            self.assertIn("prompt",run(from_date=args["from_date"],to_date=args["to_date"]))
+            full=run(**args)
+            self.assertEqual((full["net"], full["invoice_count"],full["customer_count"]),("18.61",4,2))
+            self.assertEqual(run(**args,customer="Beta")["net"],"9.51")
+            self.assertEqual(run(**args,exclude_sales_person=["Sari"])["net"],"9.1")
+            self.assertEqual(run(**args,customer="Beta",exclude_sales_person=["Rina","Sari"])["invoice_count"],0)
+            for changes in (dict(company="X"),dict(customer="Private"),dict(exclude_sales_person=["Unknown"]),dict(exclude_sales_person="Rina")):
+                with self.assertRaises(cfg.Refused):
+                    run(**{**args,**changes})
+            with patch.object(readonly,"transaction",wraps=readonly.transaction) as tx:
+                response=unpack(api._call(5,{"name":"sales_dashboard","arguments":args},frappe.session.user))["result"]
+                tx.assert_called_once()
+                self.assertNotIn("Alpha",str(response["structuredContent"]))
+                self.assertIn("Alpha",str(response["_meta"]["dashboard"]))
+                self.assertNotIn("Private",str(response))
+            self.settings["max_scan_rows"]=2
+            with self.assertRaises(cfg.Refused):
+                run(**args)
+            del self.settings["max_scan_rows"]
+            for dt in ("Customer","Company","Sales Invoice"):
+                self.settings["ignore_doctypes"]=[dt]
+                with self.assertRaises(cfg.Refused):
+                    run(**args)
+            for dt in ("Sales Person","Sales Team"):
+                self.settings["ignore_doctypes"]=[dt]
+                self.assertFalse(run(**args)["widget"]["people"])
+                with self.assertRaises(cfg.Refused):
+                    run(**args,exclude_sales_person=["Rina"])
+            self.settings["ignore_doctypes"]=[]
+            fields.pop("base_net_total")
+            with self.assertRaises(cfg.Refused):
+                run(**args)
+
     def test_initialize_and_tools_list(self):
         msg = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
         self.assertEqual(unpack(api._dispatch(msg, frappe.session.user))["result"]["protocolVersion"], "2025-06-18")
         msg.update(method="tools/list", params={})
         list_result = unpack(api._dispatch(msg, frappe.session.user))["result"]["tools"]
-        self.assertEqual(len(list_result), 9)
+        self.assertEqual(len(list_result), len(tools.TOOLS))
         self.assertTrue(all(x["annotations"]["readOnlyHint"] for x in list_result))
 
     def test_rpc_cannot_execute_unauthorized_method(self):
@@ -353,7 +556,7 @@ class Tests(unittest.TestCase):
         self.assertIn("forbidden", error["message"])
 
     def test_ignore_and_permissions(self):
-        frappe.conf[cfg.KEY]["ignore_doctypes"] = ["  sales invoice "]
+        self.settings["ignore_doctypes"] = ["  sales invoice "]
         r = Attr(name="Revenue", ref_doctype="Sales Invoice", report_type="Query Report", is_permitted=lambda: True)
         with patch.object(frappe,"get_doc",return_value=r,create=True), patch.object(frappe,"get_all",return_value=["Revenue"],create=True), patch.object(frappe,"has_permission",return_value=True,create=True):
             self.assertEqual(tools.list_reports()["reports"], [])
@@ -361,7 +564,7 @@ class Tests(unittest.TestCase):
                 tools.run_report("Revenue")
             with self.assertRaises(cfg.Refused):
                 tools.describe_doctype("Sales Invoice")
-            frappe.conf[cfg.KEY]["ignore_doctypes"] = []
+            self.settings["ignore_doctypes"] = []
             self.assertEqual(len(tools.list_reports()["reports"]),1)
             r.is_permitted = lambda: False
             self.assertEqual(tools.list_reports()["reports"], [])

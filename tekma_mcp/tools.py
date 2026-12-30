@@ -6,7 +6,7 @@ from math import isfinite
 
 import frappe
 
-from . import __version__
+from . import __version__, dashboard, read_tools
 from .config import Refused, bounded, public_doctype
 
 FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -358,6 +358,13 @@ def _spec(func, description, props=None, required=None):
                             "idempotentHint": True, "openWorldHint": False}}
 
 TOOLS = {
+    dashboard.TOOL: _spec(dashboard.sales_dashboard,
+        "Open the interactive sales dashboard. Submitted Sales Invoices, base net before tax including returns. "
+        "Use exact ERPNext IDs. Dates inclusive, default current month to date. Exclude entire customers "
+        "assigned to ANY selected Sales Person in the current Customer sales team, not invoice allocations.",
+        {"company": S, "customer": S, "from_date": {"type":"string","format":"date"},
+         "to_date": {"type":"string","format":"date"},
+         "exclude_sales_person": {"type":"array","items":S,"maxItems":50}}),
     "site_info": _spec(site_info, "Read the connector's version and read-only mode."),
     "list_reports": _spec(list_reports, "List accessible reports and declared filters. Follow next_start even on empty pages.", PAGE),
     "run_report": _spec(run_report, "Run a readable report, returning a page of native ERPNext results.",
@@ -376,6 +383,32 @@ TOOLS = {
             "field": S, "alias": S}, "required": ["function"], "additionalProperties": False}},
          "group_by": S, "filters": FILTERS, **PAGE}, ["doctype", "metrics"]),
 }
+# Explicit read-only registry. Every handler reuses the same guards.
+TOOLS.update({
+    "compare_periods": _spec(read_tools.compare_periods, "Compare two inclusive date periods using authorized aggregates. Match groups and currency units.",
+        {"doctype": S, "date_field": S, "from_date": S, "to_date": S, "compare_from": S, "compare_to": S,
+         "metrics": TOOLS["aggregate"]["inputSchema"]["properties"]["metrics"], "filters": FILTERS, "group_by": S, **PAGE},
+        ["doctype","date_field","from_date","to_date","compare_from","compare_to","metrics"]),
+    "global_search": _spec(read_tools.global_search, "Search literal text within permitted document IDs in one DocType.",
+        {"text": S, "doctype": S, **PAGE}, ["text","doctype"]),
+    "match_masters": _spec(read_tools.match_masters, "Search existing permitted master IDs; never create a master.",
+        {"text": S, "doctype": S, **PAGE}, ["text","doctype"]),
+    "customer_360": _spec(read_tools.customer_360, "Read customer and submitted invoice overview for one company and period.",
+        {"customer": S,"company": S,"from_date": S,"to_date": S,**PAGE}, ["customer","company"]),
+    "overdue_purchase_orders": _spec(read_tools.overdue_purchase_orders, "List authorized partially received orders past their scheduled date.",
+        {"company": S,"as_of": S,**PAGE}, ["company","as_of"]),
+    "support_queue": _spec(read_tools.support_queue, "List authorized issues, open by default.", {"status": S,**PAGE}),
+    "crm_pipeline": _spec(read_tools.crm_pipeline, "List authorized open ERPNext opportunities, with amount and currency.",
+        {"company": S,**PAGE}, ["company"]),
+    "hr_overview": _spec(read_tools.hr_overview, "Count authorized active employees by department if Employee is permitted.",
+        {"company": S,**PAGE}, ["company"]),
+    "find_users": _spec(read_tools.find_users, "Find permitted user IDs only if User is permitted and not ignored.", {"text": S,**PAGE}, ["text"]),
+})
+for name, (report_name, description) in read_tools.REPORTS.items():
+    TOOLS[name] = _spec(read_tools.report_tool(report_name),
+        description + " Provide native report filters and paginate results. Subject to ERPNext permissions and Ignore DocTypes.",
+        {"filters": {"type": "object"}, **PAGE})
+
 def dispatch(name, arguments):
     if not isinstance(name, str) or name not in TOOLS:
         raise Refused("Unknown or forbidden tool.")

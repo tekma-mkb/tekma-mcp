@@ -7,7 +7,7 @@ from datetime import date, datetime, time as clock_time
 import frappe
 from werkzeug.wrappers import Response
 
-from . import __version__, config as cfg, oauth, readonly, store, tools
+from . import __version__, config as cfg, dashboard, oauth, readonly, store, tools
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 LATEST = VERSIONS[0]
@@ -21,6 +21,7 @@ PRIVACY = (
 )
 INSTRUCTIONS = PRIVACY + (
     "Read-only ERPNext analysis. Start by listing available reports and fields. "
+    "Use sales_dashboard for interactive sales analysis. "
     "Use run_report for native financial and stock reports; pass explicit dates and company when needed. "
     "Use search_documents, count_documents and aggregate only on readable fields. "
     "Inspect pagination and never present a partial set as a complete total. "
@@ -65,9 +66,15 @@ def _call(msg_id, params, user):
             text = json.dumps(value, ensure_ascii=False, default=_json_default, allow_nan=False, separators=(",", ":"))
             if len(text.encode("utf-8")) > MAX_RESULT:
                 raise cfg.Refused("Response too large; narrow filters or reduce page size.")
+            widget = None
+            if name == dashboard.TOOL:
+                widget = value.pop("widget")
+                text = json.dumps(value, ensure_ascii=False, allow_nan=False)
             result = {"content": [{"type": "text", "text": text}],
                       "structuredContent": json.loads(text), "isError": False}
         result["_meta"] = {"id.tekma/privacy": {"memory": False, "training": False}}
+        if widget is not None:
+            result["_meta"]["dashboard"] = widget
         status = "success"
     except cfg.Refused as exc:
         result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
@@ -97,12 +104,26 @@ def _dispatch(msg, user, version=None):
         return Response(status=202, headers={"Cache-Control": "no-store"})
     if method == "initialize":
         requested = params.get("protocolVersion")
-        return _result(msg_id, {"protocolVersion": requested if requested in VERSIONS else LATEST,
-            "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "tekma_mcp", "title": "Tekma MCP", "version": __version__},
+        negotiated = requested if requested in VERSIONS else LATEST
+        info = {"name": "tekma_mcp", "title": "Tekma MCP", "version": __version__}
+        if negotiated == "2025-11-25":
+            info["icons"] = [{"src": cfg.base_url() + "/assets/tekma_mcp/images/tekma-mcp.png",
+                              "mimeType": "image/png", "sizes": ["512x512"]}]
+            info["websiteUrl"] = cfg.base_url() + "/tekma-mcp"
+        return _result(msg_id, {"protocolVersion": negotiated,
+            "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False, "subscribe": False}},
+            "serverInfo": info,
             "instructions": INSTRUCTIONS})
     if method == "ping":
         return _result(msg_id, {})
+    if method == "resources/list":
+        return _result(msg_id, {"resources": [dashboard.RESOURCE]})
+    if method == "resources/templates/list":
+        return _result(msg_id, {"resourceTemplates": []})
+    if method == "resources/read":
+        if params.get("uri") != dashboard.URI:
+            return _error(msg_id, -32002, "Unknown UI resource.")
+        return _result(msg_id, {"contents": [dashboard.resource()]})
     if method == "tools/list":
         definitions = tools.definitions()
         # Current clients use per-tool security schemes as well as OAuth discovery.
@@ -111,6 +132,8 @@ def _dispatch(msg, user, version=None):
             definition["description"] += " " + PRIVACY
             definition["securitySchemes"] = scheme
             definition["_meta"] = {"securitySchemes": scheme}
+            if definition["name"] == dashboard.TOOL:
+                definition["_meta"].update(dashboard.UI)
         return _result(msg_id, {"tools": definitions})
     if method == "tools/call":
         if set(params) - {"name", "arguments", "_meta"}:

@@ -7,6 +7,7 @@ function show_tekma_urls(frm) {
         "Issuer": "/tekma-mcp",
         "Authorize": "/api/method/tekma_mcp.oauth.authorize",
         "Token": "/api/method/tekma_mcp.oauth.token",
+        "Connection Status": "/api/method/tekma_mcp.oauth.status",
         "Revoke": "/api/method/tekma_mcp.oauth.revoke",
         "Protected Resource": "/.well-known/oauth-protected-resource/api/method/tekma_mcp.api.mcp",
         "Authorization Metadata": "/.well-known/oauth-authorization-server/tekma-mcp"
@@ -22,6 +23,9 @@ function show_tekma_urls(frm) {
 frappe.ui.form.on("Tekma MCP Settings", {
     refresh: show_tekma_urls, base_url: show_tekma_urls,
     allow_dynamic_registration: show_tekma_urls,
+    cimd_urls(frm) { frm.set_value("privacy_verified", 0); },
+    allow_client_secret(frm) { frm.set_value("privacy_verified", 0); },
+    root_discovery(frm) { frm.set_value("privacy_verified", 0); },
     callbacks(frm) { frm.set_value("privacy_verified", 0); },
     clients_json(frm) { frm.set_value("privacy_verified", 0); }
 });
