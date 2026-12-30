@@ -1,38 +1,78 @@
-# Tekma MCP
+# Tekma MCP · version-15
 
-Versi 15.2.1 untuk Frappe dan ERPNext version-15 dengan MariaDB. Konektor MCP Streamable HTTP ini menyediakan sembilan tool baca. Tidak ada tool transaksi, pengiriman email, unggah file, scheduler, perubahan permission, atau eksekusi method bebas. Pengaturan Desk hanya bisa dikelola oleh System Manager melalui Frappe.
+Konektor Model Context Protocol (MCP) untuk analisis laporan dan dokumen **Frappe / ERPNext v15**. Gunakan branch `version-15` untuk instalasi dan pembaruan.
 
-## Instalasi di staging
+Sembilan tool tersedia untuk membaca data sesuai izin akun OAuth. Konektor tidak menyediakan tool untuk membuat, mengubah, menghapus, atau menyetujui transaksi.
 
-Ekstrak ZIP. Dari direktori hasil ekstraksi, jika belum ada repositori Git, jalankan perintah berikut dengan identitas Git yang sudah dikonfigurasi.
+## Instalasi
 
-```bash
-git init -b version-15
-git add .
-git commit -m "Tekma MCP v15.2.1"
-```
+Siapkan Frappe Bench v15, Python 3.10 atau lebih baru, Redis, MariaDB yang mendukung transaksi `READ ONLY` dan `max_statement_time`, serta domain HTTPS. Uji dahulu di staging.
 
-Di direktori bench v15, gunakan path absolut ke repositori lokal tersebut atau URL Git milik Anda.
+Nama repositori GitHub adalah `tekma-mcp`. Nama aplikasi di Bench adalah `tekma_mcp`. Jalankan dari direktori bench. Ganti `erp.example.com` dengan nama site Anda.
 
 ```bash
-bench get-app --branch version-15 /absolute/path/to/tekma_mcp
-bench --site SITE install-app tekma_mcp
-bench --site SITE migrate
+SITE=erp.example.com
+bench get-app --branch version-15 https://github.com/tekma-mkb/tekma-mcp.git
+bench --site "$SITE" install-app tekma_mcp
+bench --site "$SITE" migrate
 bench build --app tekma_mcp
 bench restart
 ```
 
-Ganti SITE dengan nama site staging. Gunakan Frappe v15 terbaru yang telah diuji untuk instalasi Anda. Aplikasi memerlukan Redis dan MariaDB dengan dukungan READ ONLY serta max_statement_time. Pastikan reverse proxy mengarahkan path /.well-known/ yang tercantum di bawah ke Frappe dan meneruskan header Authorization.
+Pastikan reverse proxy meneruskan header `Authorization` dan kedua URL `/.well-known/` pada tabel endpoint ke Frappe.
 
-## Setup OAuth di Desk
+## Konfigurasi di Desk
 
-1. Semua System User aktif dapat menghubungkan MCP, termasuk System Manager dan Administrator. Guest, Website User dan akun nonaktif ditolak. Gunakan akun dengan kewenangan minimum. Kelola Read, Report dan User Permissions di ERPNext.
-2. Sebagai System Manager, cari **Tekma MCP Settings** di Desk atau buka /app/tekma-mcp-settings. Isi ERPNext Base URL, misalnya https://erp.tekma.id tanpa path.
-3. Di client AI, gunakan OAuth dengan URL MCP dari Connection details. Salin callback HTTPS yang ditampilkan oleh client ke Allowed OAuth Callback URLs, satu per baris. Gunakan URL persis, termasuk path dan trailing slash. Contoh ChatGPT bila sesuai dengan yang ditampilkan adalah https://chatgpt.com/connector_platform_oauth_redirect. Jika aplikasi menampilkan URL dengan ID khusus, gunakan URL tersebut. Jangan memasukkan URL MCP sebagai callback.
-4. Untuk client publik yang mendaftar otomatis, centang Allow Dynamic Client Registration. Untuk client statis, isi Static public clients dengan objek JSON yang memetakan client ID ke daftar callback, misalnya {"tekma-reader":["https://chatgpt.com/connector_platform_oauth_redirect"]}. Static client harus mendukung PKCE tanpa secret. Jangan memasukkan API key ERPNext. Server ini tidak mendukung client_secret_basic, client_secret_post atau CIMD.
-5. Ignore DocTypes berisi 62 nama awal. Edit satu nama per baris dan simpan. Hapus Employee untuk mengembalikan pemeriksaan ke izin akun OAuth. Kosongkan seluruh kolom untuk meniadakan semua pengecualian DocType. Penghapusan tidak memberikan hak baru di ERPNext.
-6. Periksa kontrol privasi pada semua workspace dan client yang menggunakan callback tersebut. Setelah terverifikasi, centang Privacy controls verified dan Enable Tekma MCP lalu simpan. Jika kontrol tidak dapat diverifikasi, biarkan konektor nonaktif.
-7. Hubungkan ulang client, login ERPNext dengan akun masing-masing dan periksa identitas serta callback di layar consent. Jangan membagikan koneksi satu pengguna kepada pengguna lain. Uji list_reports, kemudian cocokkan hasil run_report dengan Desk menggunakan akun, company dan tanggal yang sama.
+Buka **Tekma MCP Settings** di `/app/tekma-mcp-settings` sebagai System Manager.
+
+| Field | Fungsi dan cara mengisi |
+|---|---|
+| Enable Tekma MCP | Mengaktifkan konektor setelah konfigurasi dan verifikasi privasi selesai. |
+| ERPNext Base URL | Alamat HTTPS site tanpa path, misalnya `https://erp.example.com`. |
+| Allowed OAuth Callback URLs | Salin URL callback yang ditampilkan client AI, satu per baris. Path dan garis miring akhir harus sama persis. Wildcard tidak didukung. |
+| Allow Dynamic Client Registration | Izinkan client publik mendaftar otomatis dengan callback yang tercantum di atas. |
+| Static public clients | Jika registrasi dinamis dimatikan, daftarkan minimal satu client ID beserta callback dalam format JSON. |
+| Privacy controls verified | Konfirmasi manual bahwa setiap client dan workspace memenuhi kebijakan privasi di bawah. Periksa kembali setelah mengubah client atau callback. |
+| OAuth endpoints | Menampilkan URL koneksi yang dihitung dari Base URL. Salin nilai MCP Server ke client AI. |
+| Ignore DocTypes | Satu nama DocType per baris. Daftar awal berisi 62 nama dan dapat diubah atau dikosongkan. |
+
+Contoh **Static public clients** untuk client yang mendukung Authorization Code dengan PKCE S256 tanpa client secret. Ganti ID dan URL sesuai client, lalu daftarkan URL yang sama di **Allowed OAuth Callback URLs**.
+
+```json
+{
+  "tekma-reader": ["https://client.example.com/oauth/callback"]
+}
+```
+
+Setelah memeriksa privasi, centang **Privacy controls verified** dan **Enable Tekma MCP**, lalu simpan. Hubungkan client menggunakan OAuth dengan scope `tekma:read`. Setiap pengguna masuk melalui akun ERPNext masing-masing. Periksa akun dan callback pada halaman persetujuan sebelum melanjutkan.
+
+## Hak akses
+
+Semua **System User aktif** dapat terhubung, termasuk System Manager dan Administrator. Guest, Website User, dan akun nonaktif ditolak. Gunakan akun dengan izin minimum.
+
+- **Dokumen** mengikuti izin Read, User Permissions, pemeriksaan per record dan permlevel field. Single, child table dan DocType virtual tidak tersedia untuk akses langsung. Field sensitif dan tipe field tertentu disaring.
+- **Laporan** memerlukan izin atas laporan serta Read dan Report pada DocType utama. Hanya Query Report dan Script Report langsung yang didukung. Prepared Report, Report Builder, dan Custom Report tidak didukung.
+- **Ignore DocTypes** membatasi akses langsung, field Link dengan target yang diblokir, dan laporan yang menggunakan DocType tersebut sebagai referensi utama. Menghapus `Employee` mengembalikan pemeriksaan ke izin akun. Mengosongkan daftar menghapus semua pengecualian DocType tanpa menambah izin ERPNext.
+
+Laporan kustom dapat mengambil data dari tabel lain. Audit SQL dan kode laporan serta bandingkan hasil dengan Desk menggunakan dua akun dengan izin berbeda. Transaksi baca-saja membatasi koneksi MariaDB yang digunakan tool. Kode laporan masih dapat mengakses jaringan, filesystem, atau koneksi lain.
+
+## Tool MCP
+
+| Tool | Fungsi |
+|---|---|
+| `site_info` | Memeriksa versi konektor, Frappe, dan mode akses. |
+| `list_reports` | Menampilkan laporan yang dapat dijalankan dan filter yang terdaftar. Filter dari JavaScript mungkin tidak terlihat. |
+| `run_report` | Menjalankan laporan dengan filter seperti perusahaan dan periode. Paginasi dilakukan setelah laporan dihitung. |
+| `list_doctypes` | Menampilkan DocType yang dapat dibaca. |
+| `describe_doctype` | Menampilkan nama dan tipe field yang tersedia. |
+| `search_documents` | Mencari dokumen berdasarkan filter dan urutan. |
+| `get_document` | Membaca satu dokumen berdasarkan nama. |
+| `count_documents` | Menghitung dokumen yang memenuhi filter. |
+| `aggregate` | Menghitung metrik per kelompok. Nilai desimal dikembalikan sebagai string. |
+
+Untuk analisis penjualan, mulai dengan `list_reports`, lalu jalankan `run_report` dengan perusahaan dan rentang tanggal yang jelas. Cocokkan hasilnya dengan Desk pada akun yang sama.
+
+Untuk membaca dokumen, pilih `fields` dari `describe_doctype`. Tanpa `fields`, pencarian dan pembacaan hanya mengembalikan `name`. Bila `next_start` berisi angka, gunakan angka itu sebagai `start` berikutnya, termasuk pada halaman katalog yang kosong setelah penyaringan izin. Jika jumlah kandidat melampaui `max_scan_rows`, persempit filter agar perhitungan dapat diselesaikan.
 
 ## Endpoint untuk contoh domain TEKMA
 
@@ -55,30 +95,55 @@ Scope tekma:read. Authorization Code + PKCE S256. Token akses berlaku satu jam d
 - Matikan Memory serta referensi riwayat percakapan bila tersedia. Verifikasi pengaturan penggunaan data untuk peningkatan model dan kebijakan retensi penyedia. Gunakan workspace yang disetujui perusahaan. Gunakan percakapan sementara bila mendukung konektor dan sesuai kebijakan. Jangan menyamakan memori nonaktif dengan zero retention. Jangan memberi feedback berisi data ERP. Jika penyedia tidak dapat memenuhi persyaratan, jangan aktifkan akses.
 - Persetujuan admin adalah konfirmasi manual. Server tidak dapat mengaudit pengaturan internal AI atau membedakan workspace yang memakai callback umum yang sama. Terapkan pembatasan workspace melalui pengelolaan aplikasi di penyedia AI. Tinjau ulang setelah perubahan callback atau client.
 - Response menggunakan Cache-Control no-store. Logger aplikasi hanya mencatat nama tool, status dan durasi. Konektor tidak menyimpan hasil untuk percakapan berikutnya. Periksa juga log Frappe, reverse proxy, APM, Redis dan kode laporan. Jangan catat payload, header Authorization atau query OAuth. Data kolom yang diizinkan dikirim ke client tanpa penyamaran otomatis.
-- Hak baca mengikuti akun OAuth. Dokumen melewati get_list, pemeriksaan per record dan permlevel. Laporan memerlukan izin laporan serta Read dan Report pada DocType utama. Ignore DocTypes memblokir akses langsung, field Link bertipe jelas ke DocType terblokir, serta laporan dengan referensi utama terblokir. SQL, teks, alias dan kode laporan dapat menampilkan data dari tabel lain. Audit sumber dan batasan baris tiap laporan dengan dua akun sebelum aktivasi. Transaksi read-only tidak mengisolasi jaringan, filesystem atau koneksi lain yang dibuat kode laporan.
-- Hanya Query Report dan Script Report langsung yang didukung. Prepared Report, Report Builder dan wrapper Custom Report ditolak. Paginasi laporan dilakukan setelah komputasi. Atur timeout dan pembatasan request di proxy.
 
-## Konfigurasi dan tools
+## Konfigurasi melalui file
 
-Desk menjadi sumber konfigurasi default. Untuk instalasi yang dikelola sepenuhnya melalui file, gabungkan hanya kunci tekma_mcp dari site_config.example.json ke site_config.json yang sudah ada. Dengan configuration_source bernilai site, pengaturan Desk diabaikan. Contoh file nonaktif dan privacy_verified=false. Jangan menimpa kredensial site. Restart setelah perubahan file. Batas opsional di site_config juga berlaku dalam mode Desk, yaitu max_rows (200), max_scan_rows (2000), statement_timeout_seconds (15), requests_per_minute (30) dan allowed_origins (kosong, request tanpa Origin diterima).
+Secara default, Desk mengelola pengaturan. Jika menggunakan [site_config.example.json](site_config.example.json), gabungkan hanya bagian `tekma_mcp` ke `site_config.json`. Jangan menimpa kredensial site. Pengaturan `"configuration_source": "site"` mengalihkan pengaturan dari Desk ke file. Contoh disediakan dalam kondisi nonaktif. Restart Bench setelah mengubah file.
 
-## Ignore DocTypes
+Dalam mode file, menghilangkan kunci `ignore_doctypes` menggunakan 62 nama awal. Nilai `[]` menghapus semua pengecualian. Daftar yang diisi menggantikan seluruh daftar awal.
 
-Dalam mode site, kunci ignore_doctypes yang tidak ada menggunakan daftar awal. Array kosong [] meniadakan pengecualian. Daftar yang diisi menggantikan seluruh nilai awal. Lihat site_config.example.json untuk memulihkan nilai awal. Dalam mode Desk gunakan Tekma MCP Settings. Saat upgrade dari 15.2.0, tinjau daftar tersimpan karena hanya isi aktual daftar yang akan berlaku. Pembatasan tipe dokumen dan field serta mode baca tetap berlaku.
+| Pengaturan | Default | Fungsi |
+|---|---|---|
+| `max_rows` | 200 | Batas maksimum baris per halaman. |
+| `max_scan_rows` | 2000 | Batas kandidat untuk perhitungan dan agregasi. |
+| `statement_timeout_seconds` | 15 | Batas waktu setiap pernyataan SQL dalam detik. |
+| `requests_per_minute` | 30 | Batas permintaan MCP per akun per menit. |
+| `allowed_origins` | `[]` | Daftar Origin yang diterima. Jika kosong, hanya permintaan tanpa header Origin yang diterima. |
 
-Katalog menggunakan next_start berdasarkan posisi sebelum penyaringan izin. Lanjutkan hingga next_start kosong meski satu halaman tidak berisi hasil. Gunakan describe_doctype untuk memilih fields. Tanpa fields, pencarian dan pembacaan dokumen hanya mengembalikan name. Single, child table dan DocType virtual tidak tersedia. Filter laporan dari JavaScript mungkin tidak muncul di list_reports.
+## Pembaruan
 
-Tool tersedia meliputi site_info, list_reports, run_report, list_doctypes, describe_doctype, search_documents, get_document, count_documents dan aggregate. Filter dokumen mendukung objek atau daftar [field,operator,value]. Agregasi menggunakan nilai desimal dalam string dan menolak perhitungan parsial di atas max_scan_rows. Periksa next_start sebelum menarik kesimpulan.
+Cadangkan site dan periksa perubahan lokal sebelum memperbarui. Jalankan dari direktori bench untuk instalasi pada branch `version-15` dengan remote `upstream`. Periksa nama remote menggunakan `git -C apps/tekma_mcp remote -v` dan sesuaikan jika berbeda.
 
-## Migrasi dan pengujian
+```bash
+SITE=erp.example.com
+git -C apps/tekma_mcp switch version-15
+git -C apps/tekma_mcp pull --ff-only upstream version-15
+bench --site "$SITE" migrate
+bench build --app tekma_mcp
+bench restart
+```
 
-Upgrade dari 15.1 memperluas cakupan data. Nonaktifkan MCP terlebih dahulu, pasang kode baru, jalankan bench --site SITE migrate, bench build --app tekma_mcp dan bench restart. Konfigurasi lama allowed_roles, doctypes dan reports tidak digunakan. Tinjau Ignore DocTypes dan izin ERPNext sebelum mengaktifkan kembali. Token lama tidak berlaku di versi ini. Daftarkan ulang client dinamis dan hubungkan kembali OAuth. Jika app lain masih terpasang, nonaktifkan konektornya secara terpisah.
+Jika berpindah dari konfigurasi lama yang memakai `allowed_roles`, `doctypes` atau `reports`, nonaktifkan konektor terlebih dahulu. Ketiga daftar tersebut tidak lagi digunakan. Tinjau izin ERPNext dan Ignore DocTypes sebelum mengaktifkan kembali. Daftarkan ulang client dinamis dan hubungkan kembali OAuth jika token lama tidak berlaku.
+
+## Pengujian dan pemecahan masalah
+
+Jalankan tes lokal dari direktori repositori aplikasi.
 
 ```bash
 python -m compileall -q tekma_mcp tests
 python -m unittest discover -s tests -v
 ```
 
-Tes lokal menggunakan simulasi Frappe. Verifikasi di staging dengan MariaDB, Redis, login OAuth, refresh, penolakan token pada REST umum, perubahan role, pencabutan callback, pembatasan data per company dan perbandingan hasil terhadap Desk. Gunakan konektor tanpa akses produksi sampai verifikasi selesai.
+Tes lokal menggunakan simulasi Frappe. Di staging, uji login, refresh token, pencabutan callback, perubahan izin, dan pembatasan perusahaan dengan MariaDB dan Redis.
 
-Referensi: https://developers.openai.com/plugins/build/auth dan https://help.openai.com/en/articles/9295112-memory-faq-business-version
+| Gejala | Pemeriksaan |
+|---|---|
+| HTTP 405 saat membuka URL MCP di browser | Endpoint MCP menerima POST JSON. Gunakan client MCP. |
+| HTTP 503 | Periksa Enable Tekma MCP, Privacy controls verified, dan sumber konfigurasi. |
+| HTTP 403 dengan pesan Origin denied | Cocokkan header Origin dengan `allowed_origins`. |
+| HTTP 429 | Tunggu hingga jendela batas permintaan berikutnya. |
+| Laporan tidak muncul | Periksa tipe laporan, izin akun, Ignore DocTypes, dan halaman berikutnya. |
+
+## Lisensi
+
+[MIT](LICENSE)
