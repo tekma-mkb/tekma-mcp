@@ -203,7 +203,7 @@ class Tests(unittest.TestCase):
     def test_discovery_defaults_public_and_opt_in_alias(self):
         conf = self.settings
         self.assertIn("registration_endpoint", oauth.authorization_metadata())
-        self.assertFalse(oauth.authorization_metadata()["client_id_metadata_document_supported"])
+        self.assertTrue(oauth.authorization_metadata()["client_id_metadata_document_supported"])
         self.assertEqual(unpack(oauth.protected_resource())["resource"], cfg.resource())
         conf["allow_dynamic_registration"] = False
         self.assertNotIn("registration_endpoint", unpack(oauth.authorization_server()))
@@ -256,18 +256,17 @@ class Tests(unittest.TestCase):
         self.settings.update(allow_dynamic_registration=False, clients={}, allowed_redirect_uris=[])
         diagnostic = unpack(oauth.status())
         failed = {c["name"] for c in diagnostic["checks"] if not c["ok"]}
-        self.assertEqual(failed, {"callbacks", "client_registration"})
+        self.assertEqual(failed, {"callbacks"})
         self.assertNotIn("registration_endpoint", unpack(oauth.authorization_server()))
         self.settings["base_url"] = "http://invalid.test"
         self.assertEqual(oauth.authorization_server().status_code, 503)
         self.assertEqual(oauth.status().status_code, 503)
 
-    def test_cimd_signed_in_approved_and_validated(self):
+    def test_cimd_automatic_signed_in_and_validated(self):
         from tekma_mcp import cimd
         cid = "https://client.example.invalid/metadata.json"
         uri = "https://client.example.invalid/cb"
-        conf = self.settings
-        conf["cimd_urls"] = [cid]
+        self.assertNotIn("cimd_urls", self.settings)
         self.assertTrue(oauth.authorization_metadata()["client_id_metadata_document_supported"])
         form = {"client_id":cid,"redirect_uri":uri,"response_type":"code","state":"state",
                 "code_challenge_method":"S256","code_challenge":"A"*43}
@@ -281,9 +280,7 @@ class Tests(unittest.TestCase):
             replace.assert_called_once_with("cimd",cid,{"redirect_uris":[uri],"auth_method":"none"},oauth.CLIENT_TTL)
             with patch.object(store,"get",return_value={"redirect_uris":[uri],"auth_method":"none"}):
                 self.assertTrue(oauth._client(cid))
-                conf["cimd_urls"] = []
-                self.assertIsNone(oauth._client(cid))
-            conf["cimd_urls"] = [cid]
+                self.assertIsNone(oauth._client("http://client.example.invalid/metadata.json"))
             metadata["token_endpoint_auth_method"] = "private_key_jwt"
             with self.assertRaises(cfg.Refused):
                 oauth._authorize_args(form)

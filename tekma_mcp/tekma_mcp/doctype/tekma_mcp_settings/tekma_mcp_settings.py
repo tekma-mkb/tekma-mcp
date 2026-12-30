@@ -1,7 +1,6 @@
 import json
 import frappe
 from frappe.model.document import Document
-from tekma_mcp.cimd import valid_url
 from tekma_mcp.config import validate_origin, valid_callback
 
 class TekmaMCPSettings(Document):
@@ -16,10 +15,6 @@ class TekmaMCPSettings(Document):
         if any(not valid_callback(v) for v in callbacks):
             frappe.throw("Callback harus URL HTTPS persis, tanpa wildcard atau fragment.")
         self.callbacks = "\n".join(dict.fromkeys(callbacks))
-        urls = [v.strip() for v in (self.get("cimd_urls") or "").splitlines() if v.strip()]
-        if any(not valid_url(v) for v in urls):
-            frappe.throw("CIMD membutuhkan URL metadata HTTPS persis tanpa query.")
-        self.cimd_urls = "\n".join(dict.fromkeys(urls))
         names = {}
         for line in (self.ignore_doctypes or "").splitlines():
             if line.strip():
@@ -36,5 +31,3 @@ class TekmaMCPSettings(Document):
         if any(not isinstance(v, list) or not v or any(uri not in callbacks for uri in v)
                for v in clients.values()):
             frappe.throw("Semua callback client statis harus terdaftar.")
-        if self.enabled and not self.allow_dynamic_registration and not clients and not urls:
-            frappe.throw("Daftarkan client statis atau aktifkan registrasi dinamis.")

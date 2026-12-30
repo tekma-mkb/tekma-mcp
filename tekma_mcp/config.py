@@ -58,7 +58,6 @@ def settings():
     data = dict(enabled=doc.enabled in (1, "1"), base_url=doc.base_url,
                 allowed_redirect_uris=lines(doc.callbacks),
                 allow_dynamic_registration=doc.allow_dynamic_registration in (1, "1"),
-                cimd_urls=lines(doc.get("cimd_urls")),
                 root_discovery=doc.get("root_discovery") in (1, "1"),
                 allow_client_secret=doc.get("allow_client_secret") in (1, "1"),
                 privacy_verified=doc.privacy_verified in (1, "1"),

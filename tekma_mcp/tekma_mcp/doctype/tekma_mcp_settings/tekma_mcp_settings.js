@@ -59,7 +59,7 @@ function show_tekma_urls(frm) {
                 }
                 if (metadata) {
                     messages.push(`Registration URL: ${metadata.registration_endpoint || "tidak diumumkan; aktifkan DCR dan simpan"}`);
-                    messages.push(`CIMD: ${metadata.client_id_metadata_document_supported ? "aktif" : "nonaktif; belum ada URL metadata yang disetujui"}`);
+                    messages.push(`CIMD: ${metadata.client_id_metadata_document_supported ? "aktif" : "tidak diumumkan; periksa versi server"}`);
                 }
                 if (metadata && resource) messages.push("Discovery canonical: OK dari browser ini. Akses jaringan client AI belum diuji.");
                 messages.push("Jika client tetap tidak mendeteksi DCR, salin Registration URL ke OAuth endpoints lalu muat ulang konektor. Callback harus sama persis dengan yang ditampilkan client.");
@@ -73,7 +73,6 @@ function show_tekma_urls(frm) {
 frappe.ui.form.on("Tekma MCP Settings", {
     refresh: show_tekma_urls, base_url: show_tekma_urls,
     allow_dynamic_registration: show_tekma_urls,
-    cimd_urls(frm) { frm.set_value("privacy_verified", 0); },
     allow_client_secret(frm) { frm.set_value("privacy_verified", 0); },
     root_discovery(frm) { frm.set_value("privacy_verified", 0); },
     callbacks(frm) { frm.set_value("privacy_verified", 0); },

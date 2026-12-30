@@ -31,10 +31,9 @@ Buka **Tekma MCP Settings** di `/app/tekma-mcp-settings` sebagai System Manager.
 | ERPNext Base URL | Alamat HTTPS site tanpa path, misalnya `https://erp.example.com`. |
 | Allowed OAuth Callback URLs | Salin URL callback yang ditampilkan client AI, satu per baris. Path dan garis miring akhir harus sama persis. Wildcard tidak didukung. |
 | Allow Dynamic Client Registration | Default aktif untuk instalasi baru. Client mendaftar otomatis dengan callback yang disetujui. Periksa nilai tersimpan setelah migrate. |
-| Allowed CIMD Metadata URLs | URL HTTPS persis dari Client ID Metadata Document, satu per baris, tanpa query. Kosong menonaktifkan CIMD. |
 | Allow OAuth Client Secret (POST) | Opsional, default nonaktif. DCR boleh meminta client_secret_post; PKCE tetap wajib. |
 | Enable Root Discovery Aliases | Opsional, default nonaktif. Redirect metadata root ke path canonical Tekma hanya jika tidak ada konflik OAuth site. |
-| Static public clients | Jika DCR dan CIMD dimatikan, daftarkan minimal satu client ID beserta callback dalam format JSON. |
+| Static public clients | Opsional: daftarkan client ID beserta callback dalam format JSON. CIMD tersedia otomatis. |
 | Privacy controls verified | Konfirmasi manual bahwa setiap client dan workspace memenuhi kebijakan privasi di bawah. Periksa kembali setelah mengubah client atau callback. |
 | OAuth endpoints | Menampilkan URL koneksi yang dihitung dari Base URL. Salin nilai MCP Server ke client AI. |
 | Ignore DocTypes | Satu nama DocType per baris. Daftar awal berisi 62 nama dan dapat diubah atau dikosongkan. |
@@ -55,7 +54,7 @@ Buka halaman bantuan di `https://erp.example.com/tekma-mcp` untuk memilih Tekma 
 
 - URL kanonik metadata tetap `/.well-known/oauth-authorization-server/tekma-mcp`. Website redirects menyediakan fallback v15 menuju endpoint publik `/api/method/tekma_mcp.oauth.authorization_server` dan `/api/method/tekma_mcp.oauth.protected_resource`. Aktifkan root aliases hanya setelah memastikan tidak ada aplikasi lain yang menggunakan metadata di root. Jangan mengubah issuer atau scope.
 - Untuk DCR, centang Allow Dynamic Client Registration, simpan dan periksa `registration_endpoint` pada metadata. DCR default aktif pada instalasi baru atau saat kunci konfigurasi site tidak ada. Nilai false yang sudah tersimpan tetap dihormati.
-- Untuk CIMD, salin URL Client ID Metadata Document persis dari client ke Allowed CIMD Metadata URLs. Tambahkan redirect URI yang sesuai ke callback allowlist, verifikasi kembali privasi dan simpan. Setelah itu metadata menampilkan `client_id_metadata_document_supported: true`. Tekma mengambil dokumen JSON HTTPS hanya pada authorize setelah login. Alamat tujuan harus publik, koneksi dipasangkan dengan IP hasil resolusi DNS, TLS diverifikasi, redirect HTTP ditolak. Hanya public client dengan auth method none. Jika metadata ChatGPT menawarkan beberapa metode, Tekma memilih none dari daftar metode yang tersedia. Redis menyimpan callback yang lolos allowlist selama 90 hari; dokumen direvalidasi setiap consent baru. Hapus URL atau callback untuk memblokir token terkait. Perubahan metadata eksternal berlaku saat otorisasi ulang, atau segera cabut URL/callback lokal jika diperlukan.
+- CIMD tersedia otomatis tanpa daftar URL metadata manual. Server mengumumkan `client_id_metadata_document_supported: true`. Client mengirim URL dokumen sebagai client ID; Tekma mengambil JSON HTTPS hanya saat authorize setelah login. Tujuan harus beralamat publik, koneksi dipasangkan dengan IP hasil resolusi DNS, TLS diverifikasi, dan redirect HTTP ditolak. Callback tetap harus terdaftar persis di Settings. Hanya public client dengan auth method none didukung. Redis menyimpan callback tervalidasi selama 90 hari; dokumen diperiksa ulang setiap consent baru. Hapus callback atau cabut token untuk menghentikan akses terkait.
 - Client secret opsional untuk DCR menggunakan `client_secret_post`, bukan API key Frappe. Secret acak dikirim sekali saat registrasi dan hanya hash yang disimpan. Basic Auth dan private_key_jwt tidak didukung. Matikan opsi untuk menolak client tersebut. Client statis tetap public client.
 - `/api/method/tekma_mcp.oauth.status` mengembalikan metadata status publik tanpa data bisnis. Endpoint status dan metadata tidak membutuhkan OAuth token.
 
@@ -159,7 +158,7 @@ Metadata resource dan authorization server tersedia tanpa login, termasuk ketika
 
 Di **Tekma MCP Settings → Connection details**, simpan konfigurasi lalu klik **Periksa discovery OAuth**. Pemeriksaan tanpa cookie login memvalidasi JSON, issuer dan resource pada URL canonical serta mencoba endpoint API fallback jika canonical gagal. Respons 403, HTML atau kegagalan jaringan mengarah pada pemeriksaan proxy/WAF/routing; hasil browser tidak membuktikan bahwa jaringan penyedia AI dapat mengakses site.
 
-Endpoint **Connection Status** menampilkan kesiapan, alasan konfigurasi belum lengkap, DCR advertised/available, alasan CIMD nonaktif, dan URL discovery. Endpoint ini tidak mengembalikan callback, client secret atau token. `external_reachability: not_checked` berarti server tidak melakukan probe jaringan sendiri.
+Endpoint **Connection Status** menampilkan kesiapan, alasan konfigurasi belum lengkap, DCR advertised/available, status CIMD otomatis, dan URL discovery. Endpoint ini tidak mengembalikan callback, client secret atau token. `external_reachability: not_checked` berarti server tidak melakukan probe jaringan sendiri.
 
 Jika client tidak menemukan DCR, isi Registration URL dengan endpoint Register di atas. Pastikan callback sama persis dengan yang ditampilkan client, termasuk seluruh path. CIMD opsional jika memakai DCR. Muat ulang atau buat ulang konektor untuk memperbarui metadata tersimpan.
 

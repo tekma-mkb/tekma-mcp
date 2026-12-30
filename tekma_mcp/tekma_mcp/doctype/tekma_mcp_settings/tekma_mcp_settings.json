@@ -30,12 +30,6 @@
       "default": "1"
     },
     {
-      "fieldname": "cimd_urls",
-      "label": "Allowed CIMD Metadata URLs",
-      "fieldtype": "Small Text",
-      "description": "Salin URL Client ID Metadata Document persis dari ChatGPT, satu per baris. Kosong berarti CIMD nonaktif."
-    },
-    {
       "fieldname": "allow_client_secret",
       "label": "Allow OAuth Client Secret (POST)",
       "fieldtype": "Check",
@@ -91,7 +85,6 @@
     "base_url",
     "callbacks",
     "allow_dynamic_registration",
-    "cimd_urls",
     "allow_client_secret",
     "root_discovery",
     "clients_json",

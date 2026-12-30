@@ -1,4 +1,4 @@
-"""Client ID Metadata Documents, with explicit approval and pinned public TLS."""
+"""Client ID Metadata Documents, with automatic discovery and pinned public TLS."""
 import http.client
 import ipaddress
 import json
@@ -20,21 +20,16 @@ def valid_url(url):
                 and not p.query and p.hostname and p.hostname.isascii())
 
 
-def approved(url):
-    urls = cfg.settings().get("cimd_urls", [])
-    return isinstance(urls, list) and url in urls and valid_url(url)
-
-
 def fetch(url):
-    if not approved(url):
-        raise cfg.Refused("Client metadata URL not approved.")
+    if not valid_url(url):
+        raise cfg.Refused("Invalid client metadata URL.")
     p = urlsplit(url)
     try:
         addresses = socket.getaddrinfo(p.hostname, 443, type=socket.SOCK_STREAM)
         if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
             raise cfg.Refused("Client metadata requires public addresses.")
         # Connect to the resolved address, keeping certificate verification and SNI
-        # against the approved hostname. Never follow redirects or use a proxy.
+        # against the validated hostname. Never follow redirects or use a proxy.
         family, typ, proto, _, address = addresses[0]
         with socket.socket(family, typ, proto) as raw:
             raw.settimeout(TIMEOUT)
@@ -59,8 +54,8 @@ def fetch(url):
 
 
 def resolve(url, redirect_allowed, ttl):
-    if not approved(url):
-        raise cfg.Refused("Client metadata URL not approved.")
+    if not valid_url(url):
+        raise cfg.Refused("Invalid client metadata URL.")
     document = fetch(url)
     methods = document.get("token_endpoint_auth_methods_supported")
     # When a document advertises several methods, select the supported

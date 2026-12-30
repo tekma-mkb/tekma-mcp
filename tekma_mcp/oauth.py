@@ -46,7 +46,7 @@ def unauthorized():
     return response({"error": "invalid_token"}, 401, {"WWW-Authenticate": challenge_header()})
 
 def _client(client_id):
-    if cimd.approved(client_id):
+    if cimd.valid_url(client_id):
         return store.get("cimd", client_id)
     if not isinstance(client_id, str) or not IDENTIFIER.fullmatch(client_id):
         return None
@@ -123,8 +123,7 @@ def authorization_metadata():
             "scopes_supported": [cfg.SCOPE], "authorization_response_iss_parameter_supported": True}
     if cfg.settings().get("allow_dynamic_registration", True) is True:
         data["registration_endpoint"] = prefix + "register"
-    urls = cfg.settings().get("cimd_urls", [])
-    data["client_id_metadata_document_supported"] = isinstance(urls, list) and any(cimd.approved(url) for url in urls)
+    data["client_id_metadata_document_supported"] = True
     if cfg.settings().get("allow_client_secret") is True:
         data["token_endpoint_auth_methods_supported"].append("client_secret_post")
     return data
@@ -172,13 +171,13 @@ def _status_response(active):
     dcr = "registration_endpoint" in metadata
     cimd_supported = metadata["client_id_metadata_document_supported"]
     check("client_registration", dcr or cimd_supported or bool(cfg.mapping("clients")),
-          "Aktifkan DCR, setujui URL CIMD, atau daftarkan static client.")
+          "Gunakan DCR, CIMD otomatis, atau static client.")
     return response({"enabled": active, "resource": cfg.resource(),
         "issuer": cfg.issuer(), "scope": cfg.SCOPE,
         "registration_endpoint": metadata.get("registration_endpoint"),
         "dcr": {"advertised": dcr, "available": active and dcr},
         "cimd": cimd_supported,
-        "cimd_reason": "approved_metadata_urls" if cimd_supported else "no_approved_metadata_urls",
+        "cimd_reason": "automatic_public_https_metadata",
         "discovery": {"authorization_metadata": cfg.base_url() + cfg.AUTH_METADATA,
                       "protected_resource": cfg.base_url() + cfg.RESOURCE_METADATA,
                       "authorization_fallback": cfg.base_url() + cfg.OAUTH_PREFIX + "authorization_server",
@@ -248,7 +247,7 @@ def authenticate():
 def _authorize_args(data):
     client_id = data.get("client_id")
     uri = data.get("redirect_uri")
-    if cimd.approved(client_id):
+    if cimd.valid_url(client_id):
         if not _redirect_allowed(uri):
             raise cfg.Refused("Invalid client or redirect.")
         # No outbound requests before Frappe login. Validate the document again
